@@ -2,7 +2,9 @@
 // striped sunset, cyan and magenta glow, chrome-gradient title bars.
 import { smooth, span } from './belts';
 import { makeSkin, countBadge, type Theme } from './kit';
-import { arrowHead, rrect, strokeLine, Walk } from './util';
+import { arrowHead, fitText, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp } from './looks';
+import type { Dc } from './types';
 
 const PINK = '#ff3cac';
 const CYAN = '#2de2e6';
@@ -197,6 +199,70 @@ export const synthwaveTheme: Theme = {
     g.fillRect(head.x + 2, head.y + 2, head.w - 4, head.h - 2);
     void r;
   },
+};
+
+// The newer pictures in neon: capacity is an equaliser of bars that warm
+// from cyan to pink as it fills (gold at the limit), a pointer's address a
+// neon capsule outline, the IN dock's state a neon dot with its glow.
+Object.assign(synthwaveTheme, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+  look: {
+    cap: {
+      w: (s: number) => s * 4.4,
+      h: (s: number) => Math.max(5, s * 0.9),
+      draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }) {
+        const n = Math.min(10, c.max);
+        const seg = w / n;
+        const lit = c.used > c.max ? n : Math.round((n * c.used) / c.max);
+        for (let k = 0; k < n; k++) {
+          const u = n === 1 ? 1 : k / (n - 1);
+          const bh = h * (0.45 + 0.55 * u);
+          g.fillStyle = k >= lit ? 'rgba(45,226,230,0.15)' : c.used > c.max ? PINK : c.used === c.max ? GOLD : u < 0.5 ? CYAN : PINK;
+          g.fillRect(x + k * seg + 0.5, y + h / 2 - bh, Math.max(1, seg - 1.5), bh);
+        }
+      },
+    },
+    tag: fieldTag((g, x, top, w, h, col) => {
+      rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, h / 2);
+      g.fillStyle = 'rgba(20,7,38,0.9)'; g.fill();
+      g.globalAlpha = 0.35; g.strokeStyle = col; g.lineWidth = 3; g.stroke();
+      g.globalAlpha = 1; g.lineWidth = 1; g.stroke();
+    }),
+    dock: lightLamp((dc: Dc, x: number, y: number, r: number, col: string | null) => {
+      const g = dc.g;
+      if (col) {
+        g.fillStyle = col; g.globalAlpha = 0.3;
+        g.beginPath(); g.arc(x, y, r * 2.2, 0, Math.PI * 2); g.fill();
+        g.globalAlpha = 1;
+      }
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+      if (col) ((g.fillStyle = col), g.fill());
+      g.strokeStyle = col ?? 'rgba(45,226,230,0.55)'; g.lineWidth = 1; g.stroke();
+    }, { size: 3.2 }),
+  },
+});
+
+// storage as a neon sign box: a dark glass panel ringed in cyan neon (pink
+// while live), its title in chrome lettering (sky to sunset) over a neon rule
+synthwaveTheme.panel = (dc, r, head, title, live) => {
+  const g = dc.g;
+  const col = live ? PINK : CYAN;
+  rrect(g, r.x, r.y, r.w, r.h, Math.max(2, 5 * dc.z));
+  g.fillStyle = 'rgba(22,7,40,0.95)';
+  g.fill();
+  g.globalAlpha = 0.3; g.strokeStyle = col; g.lineWidth = Math.max(2, 4 * dc.z); g.stroke();
+  g.globalAlpha = 1; g.lineWidth = 1; g.stroke();
+  g.fillStyle = col;
+  g.globalAlpha = 0.6;
+  g.fillRect(r.x + 6 * dc.z, head.y + head.h - 1, r.w - 12 * dc.z, 1);
+  g.globalAlpha = 1;
+  const fs = Math.max(7, 10 * dc.z);
+  const t = fitText(g, title.toUpperCase(), (s) => synthwaveTheme.ui(s, 700), fs, r.x + r.w - head.x - 16 * dc.z, 6);
+  const chrome = g.createLinearGradient(0, head.y + head.h / 2 - fs / 2, 0, head.y + head.h / 2 + fs / 2);
+  chrome.addColorStop(0, '#ffffff'); chrome.addColorStop(0.48, '#9be8ff'); chrome.addColorStop(0.52, '#7a3cbc'); chrome.addColorStop(1, '#ff9ad5');
+  g.fillStyle = chrome;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillText(t, head.x + 8 * dc.z, head.y + head.h / 2 + 1);
 };
 
 export const synthwave = makeSkin(synthwaveTheme);

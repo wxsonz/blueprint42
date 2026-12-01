@@ -5,6 +5,8 @@ import { backdrop, countBadge, makeSkin, plainCard, type Theme } from './kit';
 import type { Dc, Rect } from './types';
 import { smooth } from './belts';
 import { arrowHead, fitText, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp, listPanel, plainField, progressCap } from './looks';
+import { SLOT_PX } from '../machine';
 
 const FACE = '#ece9d8';
 const UI = (px: number, w = 400) => `${w >= 600 ? 700 : 400} ${px}px Tahoma, Verdana, "DejaVu Sans", sans-serif`;
@@ -52,6 +54,7 @@ export const xpTheme: Theme = {
     param: '#1f4e9c', cell: '#c9dcfa', track: '#ffffff',
   },
   pulseColor: 'rgba(49,106,197,0.8)',
+  ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true,
 
   // A Luna pipe: a rounded, glossy tube with a pale blue-grey edge; live, the
   // progress bar's green blocks run through it (the way the data goes);
@@ -190,5 +193,37 @@ export const xpTheme: Theme = {
     },
   },
 };
+
+// XP's radio button: a white ball shaded to grey at the bottom right, a
+// blue-grey ring, and the checked dot (green on Luna) in the state's colour
+function radio(dc: Dc, x: number, y: number, r: number, col: string | null): void {
+  const g = dc.g;
+  const ball = g.createLinearGradient(x - r, y - r, x + r, y + r);
+  ball.addColorStop(0, '#ffffff'); ball.addColorStop(1, '#d4d4cb');
+  g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2);
+  g.fillStyle = ball; g.fill();
+  g.strokeStyle = '#1c5180'; g.lineWidth = Math.max(1, r * 0.25); g.stroke();
+  if (!col) return;
+  const dot = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0, x, y, r * 0.75);
+  dot.addColorStop(0, '#ffffff'); dot.addColorStop(0.35, col); dot.addColorStop(1, col);
+  g.beginPath(); g.arc(x, y, r * 0.75, 0, Math.PI * 2);
+  g.fillStyle = dot; g.fill();
+}
+
+// The newer pictures from Luna's own controls: capacity is the green-block
+// progress bar, a pointer's address a white text field with the blue-grey
+// edge, the IN dock's state its radio button (lit: checked).
+xpTheme.look = {
+  cap: progressCap(xpTheme.window!.progress, { unit: 13 }),
+  tag: fieldTag(plainField('#ffffff', '#7f9db9', 0)),
+  dock: lightLamp(radio, { size: 3.2, run: '#2fae22' }),
+};
+
+// storage as Luna's list view (details view): white, the blue-grey edge, a
+// pale column header fading to beige with its darker rule and dividers
+xpTheme.panel = listPanel({
+  body: '#ffffff', edge: '#7f9db9', head: (g, r) => { const gr = g.createLinearGradient(0, r.y, 0, r.y + r.h); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#ebeadb'); g.fillStyle = gr; g.fillRect(r.x, r.y, r.w, r.h); },
+  rule: '#d6d2c2', sep: '#c7c5b2', ink: () => '#000000', font: UI, size: 11, titleCase: 'title',
+}, SLOT_PX);
 
 export const xp = makeSkin(xpTheme);

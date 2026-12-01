@@ -59,3 +59,4 @@ and a line here. When a later decision replaces one, the old one's
 | [049](049-fast-at-any-size.md) | 2026-10-03 | Accepted | fast at any size: a scene per change, indexes instead of scans, long windows converted ahead in slices |
 | [050](050-recording-speed.md) | 2026-10-03 | Accepted | recording speed: gdb's stepping stays, for now (rr, compiler hooks and tuning weighed) |
 | [051](051-smooth-in-every-browser.md) | 2026-10-03 | Accepted | smooth in every browser: the page layer every frame (Firefox held skipped ones), WebGL2 in Firefox, no rounded clip on the grid canvas, a frame-rate cap, GPU time, dot grids painted once |
+| [052](052-wip-skins-catch-up.md) | 2026-10-03 | Accepted | the WIP skins catch up: capacity, Norm marks, address tags, plate shapes, stderr, IN dock, printf, stdin, heap bar, types shelf, each from the skin's own parts |

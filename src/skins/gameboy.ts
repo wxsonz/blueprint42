@@ -2,7 +2,8 @@
 // dithered shadows, belts of dots, and a blinking ▶ on whatever runs.
 import { makeSkin, countBadge, type Theme } from './kit';
 import type { Dc, Rect } from './types';
-import { Walk } from './util';
+import { fitText, Walk } from './util';
+import { fieldTag, lightLamp } from './looks';
 
 // the DMG palette, darkest to lightest
 const C0 = '#0f380f';
@@ -144,6 +145,72 @@ export const gameboyTheme: Theme = {
     g.textBaseline = 'top';
     g.fillText('▶', Math.round(r.x + r.w - 6 * dc.z), Math.round(r.y + r.h * 0.42));
   },
+};
+
+// The newer pictures in the DMG's four greens: capacity is a game's HP bar
+// (pixel blocks in a double-ruled box), a pointer's address a dialogue box
+// (light, a dark rule, a square marker), the IN dock's state a square pixel
+// light: darkest green when lit, an empty square while idle.
+Object.assign(gameboyTheme, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+  look: {
+    cap: {
+      w: (s: number) => s * 4.4,
+      h: (s: number) => Math.max(6, Math.round(s * 0.9)),
+      draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }) {
+        x = Math.round(x); w = Math.round(w); h = Math.round(h);
+        const top = Math.round(y - h / 2);
+        g.fillStyle = C0; g.fillRect(x, top, w, h);
+        g.fillStyle = C3; g.fillRect(x + 1, top + 1, w - 2, h - 2);
+        const n = Math.min(10, c.max);
+        const seg = (w - 4) / n;
+        const lit = c.used > c.max ? n : Math.round((n * c.used) / c.max);
+        for (let k = 0; k < n; k++) {
+          g.fillStyle = k < lit ? (c.used >= c.max ? C0 : C1) : C2;
+          g.fillRect(Math.round(x + 2 + k * seg), top + 2, Math.max(1, Math.round(seg) - 1), h - 4);
+        }
+      },
+    },
+    tag: fieldTag((g, x, top, w, h) => {
+      x = Math.round(x); top = Math.round(top); w = Math.round(w); h = Math.round(h);
+      g.fillStyle = C0; g.fillRect(x, top, w, h);
+      g.fillStyle = C3; g.fillRect(x + 1, top + 1, w - 2, h - 2);
+      const s = Math.max(2, Math.round(h * 0.3));
+      g.fillStyle = C0; g.fillRect(x + Math.round(h * 0.48 - s / 2), top + Math.round(h / 2 - s / 2), s, s);
+    }, { dot: 'none', padL: 0.95, ink: C0 }),
+    dock: lightLamp((dc, x, y, r, col) => {
+      const g = dc.g;
+      const s = Math.max(4, Math.round(r * 2.4));
+      const X = Math.round(x - s / 2), Y = Math.round(y - s / 2);
+      g.fillStyle = C0; g.fillRect(X, Y, s, s);
+      if (!col) ((g.fillStyle = C3), g.fillRect(X + 1, Y + 1, s - 2, s - 2));
+    }, { size: 2.8 }),
+  },
+});
+
+// storage as a game's text box: the light screen inside a thick dark rule
+// with a thin one inside it, the title on top and a dotted rule under it
+gameboyTheme.panel = (dc, r0, head, title, live) => {
+  const g = dc.g;
+  const r = { x: Math.round(r0.x), y: Math.round(r0.y), w: Math.round(r0.w), h: Math.round(r0.h) };
+  const b = Math.max(1, Math.round(2 * Math.min(1.5, dc.z)));
+  dither(dc, { x: r.x + b * 2, y: r.y + b * 2, w: r.w, h: r.h }, C1, r);
+  g.fillStyle = C3; g.fillRect(r.x, r.y, r.w, r.h);
+  g.fillStyle = C0;
+  g.fillRect(r.x, r.y, r.w, b); g.fillRect(r.x, r.y + r.h - b, r.w, b); g.fillRect(r.x, r.y, b, r.h); g.fillRect(r.x + r.w - b, r.y, b, r.h);
+  g.fillStyle = C1;
+  const i = b * 2;
+  g.fillRect(r.x + i, r.y + i, r.w - i * 2, 1); g.fillRect(r.x + i, r.y + r.h - i - 1, r.w - i * 2, 1); g.fillRect(r.x + i, r.y + i, 1, r.h - i * 2); g.fillRect(r.x + r.w - i - 1, r.y + i, 1, r.h - i * 2);
+  // the corners cut, as the box's tiles draw them
+  g.fillStyle = C3;
+  for (const [x, y] of [[r.x, r.y], [r.x + r.w - b, r.y], [r.x, r.y + r.h - b], [r.x + r.w - b, r.y + r.h - b]]) g.fillRect(x, y, b, b);
+  g.fillStyle = C1;
+  const hy = Math.round(head.y + head.h) - 1;
+  for (let x = r.x + i + 2; x < r.x + r.w - i - 2; x += 3) g.fillRect(x, hy, 1, 1);
+  g.fillStyle = live ? C0 : C1;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillText(fitText(g, title.toUpperCase(), gameboyTheme.ui, Math.max(7, 11 * dc.z), r.x + r.w - head.x - 26 * dc.z, 6), Math.round(head.x + 7 * dc.z), Math.round(head.y + head.h / 2) + 1);
+  if (live) g.fillText('▶', Math.round(r.x + r.w - 12 * dc.z), Math.round(head.y + head.h / 2) + 1);
 };
 
 export const gameboy = makeSkin(gameboyTheme);

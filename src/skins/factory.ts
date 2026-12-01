@@ -4,7 +4,8 @@
 import { makeSkin, countBadge, type Theme } from './kit';
 import type { Dc, Rect } from './types';
 import { chevron, ride, smooth } from './belts';
-import { arrowHead, rrect, strokeLine, Walk } from './util';
+import { arrowHead, fitText, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp } from './looks';
 
 const AMBER = '#ffb000';
 const STEEL = '#353a40';
@@ -187,6 +188,75 @@ export const factoryTheme: Theme = {
       g.fillRect(r.x, r.y, r.w, r.h);
     }
   },
+};
+
+// The newer pictures from the floor's own fittings: capacity is a panel
+// meter (lit amber segments in a black bezel, red past the limit), a
+// pointer's address a stamped steel tag with a rivet, the IN dock's state the
+// same warning lamp the machines carry (amber, blinking while it works).
+const lamp = (dc: Dc, x: number, y: number, rad: number, col: string | null, state: string) => {
+  const g = dc.g;
+  const on = col !== null && (state !== 'running' || Math.floor(dc.time * 3) % 2 === 0);
+  const c = state === 'error' ? '#ff5252' : state === 'waiting' ? '#ffd54f' : AMBER;
+  if (on) ((g.fillStyle = c), (g.globalAlpha = 0.25), g.beginPath(), g.arc(x, y, rad * 2.2, 0, Math.PI * 2), g.fill(), (g.globalAlpha = 1));
+  g.fillStyle = on ? c : '#2a2d31';
+  g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#0b0c0d'; g.lineWidth = 1; g.stroke();
+};
+Object.assign(factoryTheme, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+  look: {
+    cap: {
+      w: (s: number) => s * 4.4,
+      h: (s: number) => Math.max(5, s * 0.85),
+      draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }) {
+        g.fillStyle = '#0b0c0d'; g.fillRect(x, y - h / 2, w, h);
+        const n = Math.min(10, c.max);
+        const seg = (w - 2) / n;
+        const lit = c.used > c.max ? n : Math.round((n * c.used) / c.max);
+        for (let k = 0; k < n; k++) {
+          g.fillStyle = k < lit ? (c.used > c.max ? '#ff5252' : AMBER) : '#2a2d31';
+          g.fillRect(x + 1 + k * seg + 0.5, y - h / 2 + 1, Math.max(1, seg - 1), h - 2);
+        }
+      },
+    },
+    tag: fieldTag((g, x, top, w, h, col) => {
+      rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, 2);
+      g.fillStyle = '#4a5058'; g.fill();
+      g.strokeStyle = col; g.lineWidth = 1; g.stroke();
+      // the rivet that holds it on
+      g.fillStyle = '#8a9099'; g.beginPath(); g.arc(x + h * 0.48, top + h / 2, h * 0.17, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#c9ced4'; g.beginPath(); g.arc(x + h * 0.44, top + h * 0.45, h * 0.06, 0, Math.PI * 2); g.fill();
+    }, { dot: 'none', padL: 0.95 }),
+    dock: lightLamp(lamp, { size: 3.6 }),
+  },
+});
+
+// storage as a control cabinet: a riveted steel plate, its name on an
+// engraved placard bolted across the top, lettered amber while the frame is
+// live
+factoryTheme.panel = (dc, r, head, title, live) => {
+  const g = dc.g;
+  rrect(g, r.x, r.y, r.w, r.h, Math.max(1, 2 * dc.z));
+  g.fillStyle = '#2b2f34';
+  g.fill();
+  g.strokeStyle = '#0b0c0d';
+  g.lineWidth = 1;
+  g.stroke();
+  const pl = { x: head.x + 3 * dc.z, y: head.y + 3 * dc.z, w: r.x + r.w - head.x - 6 * dc.z, h: head.h - 5 * dc.z };
+  const grad = g.createLinearGradient(0, pl.y, 0, pl.y + pl.h);
+  grad.addColorStop(0, '#5a6068'); grad.addColorStop(1, '#3e434a');
+  g.fillStyle = grad;
+  g.fillRect(pl.x, pl.y, pl.w, pl.h);
+  g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(pl.x, pl.y, pl.w, 1);
+  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(pl.x, pl.y + pl.h - 1, pl.w, 1);
+  rivets(dc, { x: r.x, y: r.y + head.h - 2 * dc.z, w: r.w, h: r.h - head.h + 2 * dc.z });
+  const t = fitText(g, title.toUpperCase(), (s) => factoryTheme.ui(s, 700), Math.max(7, 10.5 * dc.z), pl.w - 12 * dc.z, 6);
+  g.fillStyle = 'rgba(0,0,0,0.6)';
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillText(t, pl.x + 6 * dc.z, pl.y + pl.h / 2 + 1.5);
+  g.fillStyle = live ? AMBER : '#c9ced4';
+  g.fillText(t, pl.x + 6 * dc.z, pl.y + pl.h / 2 + 0.5);
 };
 
 export const factory = makeSkin(factoryTheme);

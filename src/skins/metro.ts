@@ -5,6 +5,8 @@ import { chevron, ride } from './belts';
 import { countBadge, makeSkin, plainCard, type Theme } from './kit';
 import type { Dc, Rect } from './types';
 import { fitText, hash, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp, listPanel, progressCap } from './looks';
+import { SLOT_PX } from '../machine';
 
 const UI = (px: number, w = 400) => `${w >= 600 ? 600 : 300} ${px}px "Segoe UI", "Open Sans", "DejaVu Sans", sans-serif`;
 const TILES = ['#2d89ef', '#00a300', '#ff0097', '#9f00a7', '#da532c', '#1e7145', '#b91d47', '#00aba9', '#603cba', '#e3a21a'];
@@ -46,6 +48,7 @@ function metroOf(dark: boolean): Theme {
     param: '#1b5fb4', cell: '#dce9fa', track: '#ffffff',
   },
   pulseColor: 'rgba(45,137,239,0.85)',
+  ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true,
 
   // Metro: a flat 3px stroke with square ends and an open chevron. Live, the
   // loading dots of the Windows 8 progress bar run along it, five squares
@@ -149,7 +152,41 @@ function metroOf(dark: boolean): Theme {
 };
 }
 
-export const metroTheme = metroOf(true);
+// The newer pictures from Metro's own parts: capacity is its thin flat
+// progress line, a pointer's address a square flat text box with a square
+// marker (Metro draws no circles), the IN dock's state a small live tile:
+// a filled square in the state's colour, an outline while idle.
+function withLook(t: Theme): Theme {
+  const dark = t.id === 'metro';
+  t.look = {
+    cap: progressCap(t.window!.progress, { unit: 10, h: 1.1 }),
+    tag: fieldTag((g, x, top, w, h, col) => {
+      g.fillStyle = dark ? '#141414' : '#ffffff';
+      g.fillRect(x, top, w, h);
+      g.strokeStyle = dark ? '#5a5a5a' : '#ababab';
+      g.lineWidth = 1;
+      g.strokeRect(Math.round(x) + 0.5, Math.round(top) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+      const s = Math.max(2, Math.round(h * 0.3));
+      g.fillStyle = col;
+      g.fillRect(Math.round(x + h * 0.48 - s / 2), Math.round(top + h / 2 - s / 2), s, s);
+    }, { dot: 'none', padL: 0.95 }),
+    dock: lightLamp((dc, x, y, r, col) => {
+      const g = dc.g;
+      const s = Math.round(r * 2.6);
+      if (col) ((g.fillStyle = col), g.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s));
+      else ((g.strokeStyle = dark ? '#7a7a7a' : '#9a9a9a'), (g.lineWidth = 1), g.strokeRect(Math.round(x - s / 2) + 0.5, Math.round(y - s / 2) + 0.5, s - 1, s - 1));
+    }, { size: 3 }),
+  };
+  // storage as a Metro list: flat, no header band, the pool's name in light
+  // lowercase over a hairline, the way the Start screen and apps label groups
+  t.panel = listPanel({
+    body: dark ? '#1d1d1d' : '#ffffff', edge: dark ? '#3a3a3a' : '#d0d0d0', head: () => {},
+    rule: dark ? '#3a3a3a' : '#e1e1e1', ink: (live) => (live ? (dark ? '#ffffff' : '#1a1a1a') : dark ? '#9a9a9a' : '#6a6a6a'), font: UI, size: 13, weight: 300, titleCase: 'lower',
+  }, SLOT_PX);
+  return t;
+}
+
+export const metroTheme = withLook(metroOf(true));
 
 export const metro = { ...makeSkin(metroTheme), mode: 'dark' as const };
-export const metroLight = { ...makeSkin(metroOf(false)), variantOf: 'metro', mode: 'light' as const };
+export const metroLight = { ...makeSkin(withLook(metroOf(false))), variantOf: 'metro', mode: 'light' as const };

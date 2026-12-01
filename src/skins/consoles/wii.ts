@@ -3,6 +3,8 @@ import { backdrop, countBadge, makeSkin, softShadow, type Palette, type Theme } 
 import type { Pt } from '../types';
 import { arrowHead, rrect, strokeLine, Walk } from '../util';
 import { MONO, RODIN, text } from './common';
+import { fieldTag, lightLamp } from '../looks';
+import type { Dc } from '../types';
 
 // ---------------- Nintendo ----------------
 
@@ -151,7 +153,64 @@ function wiiOf(dark: boolean): Theme {
     },
   };
 }
-export const wiiTheme = wiiOf(false);
+// The newer pictures from the Wii Menu's own parts: capacity is its rounded
+// progress capsule in Wii blue (amber at the limit, red past it), a
+// pointer's address a little white channel bezel, the IN dock's state the
+// disc slot's blue light: a soft glow while it serves a call.
+function withWiiLook(t: Theme, dark: boolean): Theme {
+  const WII = '#35b4e5';
+  // storage as a Wii Menu panel: a soft white bezel with the channel edge, a
+  // pale top fading in, the grey label; the Wii blue edge while live
+  t.panel = (dc, r, head, title, live) => {
+    const g = dc.g;
+    const rad = Math.max(3, 10 * dc.z);
+    rrect(g, r.x, r.y, r.w, r.h, rad);
+    const body = g.createLinearGradient(0, r.y, 0, r.y + Math.min(r.h, head.h * 2));
+    body.addColorStop(0, dark ? '#323a40' : '#ffffff'); body.addColorStop(1, dark ? '#252b30' : '#f6f8f9');
+    g.fillStyle = body;
+    g.fill();
+    g.strokeStyle = live ? WII : dark ? '#46515a' : '#ccd5da';
+    g.lineWidth = Math.max(1, (live ? 2 : 1.4) * dc.z);
+    g.stroke();
+    text(dc, head, title.toLowerCase().replace(/^./, (c) => c.toUpperCase()), RODIN, 10.5, live ? WII : dark ? '#9aa7b0' : '#55636b', { w: 700, x: head.x + 10 * dc.z });
+  };
+  return Object.assign(t, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+    look: {
+      cap: {
+        w: (s: number) => s * 4.6,
+        h: (s: number) => Math.max(4, s * 0.6),
+        draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }, col: string) {
+          rrect(g, x, y - h / 2, w, h, h / 2);
+          g.fillStyle = dark ? '#1a2024' : '#e4ecf0'; g.fill();
+          g.strokeStyle = dark ? '#46515a' : '#ccd5da'; g.lineWidth = 1; g.stroke();
+          const f = Math.min(1, c.used / c.max);
+          if (f > 0) {
+            rrect(g, x + 1, y - h / 2 + 1, Math.max(h - 2, (w - 2) * f), h - 2, (h - 2) / 2);
+            g.fillStyle = c.used >= c.max ? col : WII; g.fill();
+          }
+        },
+      },
+      tag: fieldTag((g, x, top, w, h, col) => {
+        rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, Math.min(h / 2, 6));
+        g.fillStyle = dark ? '#2b3238' : '#ffffff'; g.fill();
+        g.strokeStyle = dark ? '#46515a' : '#ccd5da'; g.lineWidth = 1.2; g.stroke();
+        g.fillStyle = col;
+      }),
+      dock: lightLamp((dc: Dc, x: number, y: number, r: number, col: string | null) => {
+        const g = dc.g;
+        if (col) {
+          const glow = g.createRadialGradient(x, y, 0, x, y, r * 2.4);
+          glow.addColorStop(0, col); glow.addColorStop(1, 'rgba(53,180,229,0)');
+          g.fillStyle = glow; g.beginPath(); g.arc(x, y, r * 2.4, 0, Math.PI * 2); g.fill();
+        }
+        g.beginPath(); g.arc(x, y, r * 0.9, 0, Math.PI * 2);
+        g.fillStyle = col ? '#ffffff' : dark ? '#46515a' : '#ccd5da'; g.fill();
+      }, { size: 3 }),
+    },
+  });
+}
+
+export const wiiTheme = withWiiLook(wiiOf(false), false);
 
 export const wii = { ...makeSkin(wiiTheme), mode: 'light' as const };
-export const wiiDark = { ...makeSkin(wiiOf(true)), variantOf: 'wii', mode: 'dark' as const };
+export const wiiDark = { ...makeSkin(withWiiLook(wiiOf(true), true)), variantOf: 'wii', mode: 'dark' as const };

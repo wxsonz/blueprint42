@@ -29,7 +29,9 @@ const HAND: Record<string, Args[]> = {
 // Declared by what each draws on purpose: a focus ring (it widens as it
 // fades); a selected machine's glow and its call ports; drop shadows (Aqua,
 // Switch, Game Boy's dither, PS3's halo); a sprite's label above it.
-const OVERHANG: Record<string, number> = { default: 8, attention: 24, node: 40, module: 40, dock: 36, frame: 18, proc: 32, sprite: 16, wall: 22 };
+// printf's buffer and stdin are a storage panel in the skins that build them
+// from one (storage.ts), so they may reach as far as a frame does.
+const OVERHANG: Record<string, number> = { default: 8, attention: 24, node: 40, module: 40, dock: 36, frame: 18, stdbuf: 18, stdin: 18, proc: 32, sprite: 16, wall: 22 };
 const OVERHANG_MIN = 4; // at small zooms a 1 px line is still 1 px
 // hooks whose rect is an anchor, not a box: a chest's rect is its icon, its
 // name and value sit to the right of it

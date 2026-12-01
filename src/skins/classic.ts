@@ -2,7 +2,11 @@
 // the active (navy) title bar, everything else is inactive grey. Statics are
 // floppy disks, pointers are links, stale code is "(Not Responding)".
 import type { Dc, IconKind, Pt, Rect, Skin } from './types';
-import { argLine, arrowHead, baseName, beltMid, bevel, brackets, fitText, hiddenLines, pastText, snapRect, strokeLine, tailLines, Walk } from './util';
+import { argLine, arrowHead, baseName, beltMid, bevel, brackets, drawCap, drawRuns, drawTag, fitText, hiddenLines, pastText, platePath, snapRect, strokeLine, tailLines, tailRuns, Walk } from './util';
+import { fieldTag, lightLamp, progressCap } from './looks';
+import { panelParts } from './storage';
+import { drawHeapBar, drawHeapCard, type HeapBarPalette } from './heapbar';
+import { drawTypeCard } from './typeshelf';
 import { layers } from './belts';
 import { genericIcon } from './icons';
 import { drawCrate, drawInterior, drawSprite, drawStrip, type SpritePalette } from './sprites';
@@ -18,7 +22,7 @@ const UI = (px: number, bold = false) => `${bold ? '700 ' : ''}${px}px Tahoma, "
 const MONO = (px: number) => `${px}px Cousine, "Liberation Mono", "Courier New", monospace`;
 
 const px = (dc: Dc, v: number, min = 1) => Math.max(min, Math.round(v * dc.z));
-const spritePalette: SpritePalette = { body: FACE, edge: DARK, track: HI, cell: '#c8d8fc', text: DARK, muted: SHADOW, accent: NAVY, marker: '#b02020', selection: NAVY, font: (s) => MONO(s), radius: 0 };
+const spritePalette: SpritePalette = { body: FACE, edge: DARK, track: HI, cell: '#c8d8fc', text: DARK, muted: SHADOW, accent: NAVY, marker: '#b02020', selection: NAVY, font: (s) => MONO(s), radius: 0, full: '#808000', over: '#b00000', get capLook() { return CAP; } };
 
 function raised(g: CanvasRenderingContext2D, r: Rect): void {
   g.fillStyle = FACE;
@@ -117,6 +121,29 @@ function progress(dc: Dc, r: Rect, fill: number, anim: boolean): void {
   for (let i = 0; i < Math.min(count, n); i++) g.fillRect(inner.x + i * (bw + gap), inner.y, bw, inner.h);
 }
 
+// The newer pictures from the desktop's own controls: capacity is the navy
+// block progress bar in its sunken well, a pointer's address a sunken white
+// edit field, the IN dock's state an option button (a radio button: checked
+// while it serves a call or waits, in the state's colour).
+const CAP = progressCap(progress, { unit: 12, w: 4.8, h: 1.1 });
+const TAG = fieldTag((g, x, top, w, h) => sunken(g, snapRect({ x, y: top, w, h }), HI));
+const LAMP = lightLamp((dc, x, y, r, col) => {
+  const g = dc.g;
+  const R = Math.round(r * 1.5);
+  x = Math.round(x) + 0.5; y = Math.round(y) + 0.5;
+  // the button's well: dark on the top left, light on the bottom right
+  g.lineWidth = 1;
+  g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fillStyle = HI; g.fill();
+  g.beginPath(); g.arc(x, y, R, Math.PI * 0.75, Math.PI * 1.75); g.strokeStyle = SHADOW; g.stroke();
+  g.beginPath(); g.arc(x, y, R, Math.PI * 1.75, Math.PI * 2.75); g.strokeStyle = LIGHT; g.stroke();
+  g.beginPath(); g.arc(x, y, R - 1, Math.PI * 0.75, Math.PI * 1.75); g.strokeStyle = DARK; g.stroke();
+  if (col) ((g.fillStyle = col), g.beginPath(), g.arc(x, y, Math.max(1.5, R * 0.45), 0, Math.PI * 2), g.fill());
+}, { size: 3 });
+const capOpts = (dc: Dc, faint = SHADOW) => ({ font: (s: number) => UI(s), size: px(dc, 10, 6), faint, full: '#808000', over: '#b00000', track: FACE, look: CAP });
+const heapPalette: HeapBarPalette = {
+  bar: FACE, card: HI, edge: SHADOW, text: DARK, muted: SHADOW, faint: SHADOW, flow: NAVY, ptr: '#0000ff', err: '#b00000', cell: '#c8d8fc', ui: (s, w = 400) => UI(s, w >= 600), mono: (s) => MONO(s), radius: 0,
+};
+
 function floppy(g: CanvasRenderingContext2D, r: Rect, value: string | null, z: number): void {
   const { x, y, w, h } = snapRect(r);
   const cut = w * 0.14;
@@ -152,6 +179,8 @@ export const classic: Skin = {
   casing: TEAL,
   spotlight: 'rgba(0,40,40,0.62)',
   solidMachines: true,
+  capacity: true,
+  normMarks: true,
   strip(dc, r, info) { drawStrip(dc, r, info, spritePalette); },
   sprite(dc, r, kind, info) { drawSprite(dc, r, kind, info, spritePalette); },
   crate(dc, x, y, c) { drawCrate(dc, x, y, c, spritePalette); },
@@ -274,7 +303,11 @@ export const classic: Skin = {
     const left = m.state === 'running' ? `Running ${m.running ?? ''}` : m.state === 'waiting' ? `Waiting in ${m.running ?? ''}` : m.state === 'error' ? 'Illegal operation' : `${m.fns} function${m.fns === 1 ? '' : 's'}`;
     g.fillText(fitText(g, left, (s2) => UI(s2), px(dc, 10, 6), f1.w - 6), f1.x + 3, f1.y + sh / 2 + 0.5);
     const right = m.depth > 1 ? `×${m.depth}` : m.pinned ? 'pinned' : '';
-    if (right) g.fillText(fitText(g, right, (s2) => UI(s2), px(dc, 10, 6), f2.w - 6), f2.x + 3, f2.y + sh / 2 + 0.5);
+    // the Norm's 5 definitions, in the status bar's right field
+    const capW = m.cap ? drawCap(g, { ...m.cap, unit: 'fns' }, f2.x + f2.w - 4, f2.y + sh / 2 + 0.5, capOpts(dc, DARK)) : 0;
+    g.textAlign = 'left';
+    g.fillStyle = DARK;
+    if (right) g.fillText(fitText(g, right, (s2) => UI(s2), px(dc, 10, 6), f2.w - 10 - capW), f2.x + 3, f2.y + sh / 2 + 0.5);
     const pw = px(dc, 4, 2);
     const ph = (ys: number[]) => Math.min(px(dc, 12, 5), ys.length > 1 ? (ys[1] - ys[0]) * 0.7 : 99);
     for (const y of m.inPorts) raised(g, { x: r.x - pw, y: Math.round(y - ph(m.inPorts) / 2), w: pw, h: Math.round(ph(m.inPorts)) });
@@ -298,7 +331,17 @@ export const classic: Skin = {
     const client = { x: r.x + 3, y: tb.y + th + 2, w: r.w - 6, h: r.h - th - 8 };
     if (w.kind === 'module') sunken(g, client, SHADOW);
     const title = `${w.name}${w.note ? ` - ${w.note[0].toUpperCase()}${w.note.slice(1)}` : ''}${w.pinned ? ' (pinned)' : ''}`;
-    titleBar(dc, tb, title, w.live, true);
+    const room = titleBar(dc, tb, title, w.live, true);
+    if (w.cap) {
+      // the Norm's 5 definitions on a status field at the client's top right
+      g.font = UI(px(dc, 10, 6));
+      const tw = g.measureText(`${w.cap.used}/${w.cap.max} functions`).width + CAP.w!(px(dc, 10, 6), w.cap) + px(dc, 16);
+      const f = snapRect({ x: room.x + room.w - tw, y: tb.y + th + 3, w: tw, h: px(dc, 16, 8) });
+      if (f.x > room.x) {
+        sunken(g, f, FACE);
+        drawCap(g, { ...w.cap, unit: 'functions' }, f.x + f.w - 4, f.y + f.h / 2 + 0.5, capOpts(dc, DARK));
+      }
+    }
     if (w.hovered && !w.selected) focusRect(g, { x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6 }, HI);
     if (w.selected) handles(g, { x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6 }, px(dc, 6, 4));
   },
@@ -418,8 +461,13 @@ export const classic: Skin = {
     g.textBaseline = 'middle';
     g.textAlign = 'left';
     g.fillStyle = f.mode === 'none' ? SHADOW : DARK;
-    g.fillText(f.title ? f.title.replace(/ \(.*\)$/, '').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : 'Name', head.x + 5, head.y + head.h / 2 + 0.5);
-    g.fillText(fitText(g, f.mode === 'returned' ? 'Last value' : 'Value', (s) => UI(s), fs, head.w - c1 - 8), head.x + c1 + 5, head.y + head.h / 2 + 0.5);
+    g.fillText(fitText(g, f.title ? f.title.replace(/ \(.*\)$/, '').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : 'Name', (s) => UI(s), fs, c1 - (f.head.x - r.x) - 8), f.head.x + 5, head.y + head.h / 2 + 0.5);
+    const capW = f.cap ? drawCap(g, f.cap, head.x + head.w - 5, head.y + head.h / 2 + 0.5, capOpts(dc, DARK)) : 0;
+    g.textAlign = 'left';
+    g.fillStyle = f.mode === 'none' ? SHADOW : DARK;
+    // the column's heading, where the capacity leaves room for it
+    const vh = f.mode === 'returned' ? 'Last value' : 'Value';
+    if (!capW || g.measureText(vh).width <= head.w - c1 - 14 - capW) g.fillText(fitText(g, vh, (s) => UI(s), fs, head.w - c1 - 8), head.x + c1 + 5, head.y + head.h / 2 + 0.5);
 
     for (const row of f.rows) {
       const rr = { x: r.x + 2, y: Math.round(row.rect.y), w: r.w - 4, h: Math.round(row.rect.h) };
@@ -446,6 +494,10 @@ export const classic: Skin = {
       g.fillStyle = textCol;
       g.font = UI(fs);
       g.fillText(fitText(g, row.name, (s) => UI(s), fs, c1 - is - 12), ix + is + 4, rr.y + rr.h / 2 + 0.5);
+      if (row.tag) {
+        drawTag(g, row.tag, rr.x + c1 + 3, rr.y + rr.h / 2, rr.w - c1 - 6, { font: (s) => UI(s), size: fs, col: row.kind === 'dangling' ? '#800000' : '#0000ff', fill: HI, h: rr.h - 3, radius: 0, left: true, look: TAG });
+        continue;
+      }
       if (!row.value) continue;
       let vx = rr.x + c1 + 3;
       let vw = rr.w - c1 - 6;
@@ -515,7 +567,13 @@ export const classic: Skin = {
     const lines = [`C:\\>${argLine(p.args)}`, ...(more ? [`... ${more} more line${more === 1 ? '' : 's'}`] : []), ...tailLines(p.out, more ? room - 1 : room)];
     if (p.state === 'done' && p.exit !== null) lines.push(`exit ${p.exit}`, 'C:\\>');
     if (p.state === 'crashed') lines.push('Abnormal program', 'termination');
-    lines.forEach((l, i) => g.fillText(fitText(g, l, MONO, fs, body.w - 6), body.x + 3, body.y + 3 + i * (fs + 2)));
+    // stderr's text in red (it reaches the same screen, unbuffered)
+    const runs = p.errSpans?.length ? tailRuns(p.out, p.errSpans, more ? room - 1 : room) : null;
+    const head = 1 + (more ? 1 : 0);
+    lines.forEach((l, i) => {
+      if (runs && i >= head && i < head + runs.length) drawRuns(g, runs[i - head], body.x + 3, body.y + 3 + i * (fs + 2), body.w - 6, FACE, '#ff5555');
+      else g.fillText(fitText(g, l, MONO, fs, body.w - 6), body.x + 3, body.y + 3 + i * (fs + 2));
+    });
     const blink = Math.floor(dc.time * 2) % 2 === 0;
     if ((p.state === 'running' || p.state === 'idle' || p.state === 'done') && blink) {
       const ly = body.y + 3 + (lines.length - (p.state === 'done' ? 1 : 0)) * (fs + 2);
@@ -526,14 +584,26 @@ export const classic: Skin = {
     else if (p.hovered) focusRect(g, { x: r.x - 3, y: r.y - 3, w: r.w + 6, h: r.h + 6 });
   },
 
-  plate(dc, x, y, text, kind) {
+  plate(dc, x, y, text, kind, role) {
     const g = dc.g;
     const fs = px(dc, 11, 7);
     g.font = UI(fs, kind === 'ret');
-    const w = Math.round(g.measureText(text).width + 8);
     const h = fs + 6;
+    // a belt's argument or return value: a tooltip cut to its role's shape
+    const w = Math.round(g.measureText(text).width + 8 + (role ? h * 0.6 : 0));
     const bx = Math.round(x - w / 2);
     const by = Math.round(y - h / 2);
+    if (role) {
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      platePath(g, Math.round(x) + 2, Math.round(y) + 2, w, h, role);
+      g.fill();
+      platePath(g, Math.round(x) + 0.5, Math.round(y) + 0.5, w, h, role);
+      g.fillStyle = kind === 'void' ? FACE : '#ffffe1';
+      g.fill();
+      g.strokeStyle = DARK;
+      g.lineWidth = 1;
+      g.stroke();
+    } else {
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(bx + 2, by + 2, w, h);
     g.fillStyle = kind === 'void' ? FACE : '#ffffe1';
@@ -541,6 +611,7 @@ export const classic: Skin = {
     g.strokeStyle = DARK;
     g.lineWidth = 1;
     g.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+    }
     g.fillStyle = kind === 'ptr' ? '#0000ff' : kind === 'void' ? SHADOW : DARK;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -638,3 +709,24 @@ export const classic: Skin = {
     }
   },
 };
+
+// the IN dock, printf's buffer and stdin as its own list views, the option
+// button their light; the heap's cards and the types as raised dialogs
+Object.assign(classic, panelParts(classic, LAMP, {
+  state: (st, stale) => (stale ? SHADOW : st === 'running' ? NAVY : st === 'waiting' ? '#808000' : st === 'error' ? '#b00000' : SHADOW),
+  accent: () => NAVY,
+  line: () => DARK,
+  ports: (dc, r, ins) => {
+    const pw = px(dc, 4, 2);
+    for (const y of ins) raised(dc.g, { x: r.x - pw, y: Math.round(y - px(dc, 5, 2)), w: pw, h: px(dc, 10, 4) });
+  },
+}));
+const dialog = (inset: boolean) => (dc: Dc, r: Rect, o: { edge: string | null }) => {
+  const R = snapRect(r);
+  raised(dc.g, R);
+  if (inset) sunken(dc.g, { x: R.x + 3, y: R.y + 3, w: R.w - 6, h: R.h - 6 }, HI);
+  if (o.edge) focusRect(dc.g, { x: R.x + 2, y: R.y + 2, w: R.w - 4, h: R.h - 4 }, o.edge);
+};
+classic.heapBar = (dc, r, b) => drawHeapBar(dc, r, b, { ...heapPalette, body: dialog(false) });
+classic.heapCard = (dc, r, c) => drawHeapCard(dc, r, c, { ...heapPalette, body: dialog(true) });
+classic.typeCard = (dc, r, t) => drawTypeCard(dc, r, t, { card: FACE, head: '#c8d8fc', edge: DARK, text: DARK, muted: SHADOW, faint: SHADOW, name: '#000080', accent: NAVY, ui: (s, w = 400) => UI(s, w >= 600), mono: (s) => MONO(s), radius: 0, body: dialog(false) });

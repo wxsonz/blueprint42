@@ -3,6 +3,7 @@ import { backdrop, countBadge, makeSkin, softShadow, type Palette, type Theme } 
 import type { Dc } from '../types';
 import { rrect, strokeLine, Walk } from '../util';
 import { bar, MONO, NUNITO, text } from './common';
+import { fieldTag, lightLamp } from '../looks';
 
 // The Switch HOME Menu: Basic White (#ebebeb) or Basic Black (#2d2d2d),
 // plain square-ish tiles, and the selection: an outline 5px thick, 5px out
@@ -98,7 +99,54 @@ function switchOf(dark: boolean): Theme {
     },
   };
 }
-export const switchTheme = switchOf(false);
+// The newer pictures from the HOME Menu's own parts: capacity is its slim
+// bar (the theme's cyan; amber at the limit, red past it), a pointer's
+// address a plain rounded tile, the IN dock's state a dot inside the
+// selection outline, pulsing between its two cyans while it serves a call.
+function withSwitchLook(t: Theme, dark: boolean): Theme {
+  // storage as a System Settings list: a plain tile, the heading in bold
+  // over a hairline, in the selected title's cyan while live
+  t.panel = (dc, r, head, title, live) => {
+    const g = dc.g;
+    const rad = Math.max(1, 4 * dc.z);
+    rrect(g, r.x, r.y, r.w, r.h, rad);
+    // a shade off the window's face, as Settings sets its groups on the page
+    g.fillStyle = dark ? '#2d2d2d' : '#f0f0f0';
+    g.fill();
+    g.fillStyle = dark ? '#4f4f4f' : '#d6d6d6';
+    g.fillRect(r.x + 8 * dc.z, head.y + head.h - 1, r.w - 16 * dc.z, 1);
+    text(dc, head, title.toLowerCase().replace(/^./, (c) => c.toUpperCase()), NUNITO, 11, live ? (dark ? '#00c3e3' : '#0ab9e6') : dark ? '#ffffff' : '#2d2d2d', { w: 700, x: head.x + 9 * dc.z });
+  };
+  return Object.assign(t, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+    look: {
+      cap: {
+        w: (s: number) => s * 4.6,
+        h: (s: number) => Math.max(3, s * 0.42),
+        draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }, col: string) {
+          bar({ g, z: 1, cs: 40, time: 0, vw: 0, vh: 0 }, { x, y: y - h / 2, w, h }, Math.min(1, c.used / c.max), false, dark ? '#4f4f4f' : '#d6d6d6', c.used >= c.max ? col : '#00c3e3');
+        },
+      },
+      tag: fieldTag((g, x, top, w, h, col) => {
+        rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, Math.min(4, h / 3));
+        g.fillStyle = dark ? '#2d2d2d' : '#ebebeb'; g.fill();
+        g.strokeStyle = col; g.lineWidth = 1; g.stroke();
+      }),
+      dock: lightLamp((dc: Dc, x: number, y: number, r: number, col: string | null, state) => {
+        const g = dc.g;
+        g.beginPath(); g.arc(x, y, r * 0.9, 0, Math.PI * 2);
+        g.fillStyle = col ?? (dark ? '#4f4f4f' : '#d6d6d6'); g.fill();
+        if (col) {
+          const k = state === 'running' ? 0.5 + 0.5 * Math.sin(dc.time * 4) : 0;
+          g.strokeStyle = `hsl(200 100% ${50 + 30 * k}%)`;
+          g.lineWidth = Math.max(1.2, 1.6 * dc.z);
+          g.beginPath(); g.arc(x, y, r * 1.8, 0, Math.PI * 2); g.stroke();
+        }
+      }, { size: 3 }),
+    },
+  });
+}
+
+export const switchTheme = withSwitchLook(switchOf(false), false);
 
 export const nswitch = { ...makeSkin(switchTheme), mode: 'light' as const };
-export const nswitchDark = { ...makeSkin(switchOf(true)), variantOf: 'switch', mode: 'dark' as const };
+export const nswitchDark = { ...makeSkin(withSwitchLook(switchOf(true), true)), variantOf: 'switch', mode: 'dark' as const };

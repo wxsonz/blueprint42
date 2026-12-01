@@ -11,16 +11,22 @@ export interface Flow {
 
 // Stroke the part of a walked polyline between two arc lengths.
 export function span(g: CanvasRenderingContext2D, w: Walk, a: number, b: number): void {
+  if (spanPath(g, w, a, b)) g.stroke();
+}
+
+// The path of that part, for a caller that strokes it more than once (a
+// light with a core and a rim); false when there's nothing to draw.
+export function spanPath(g: CanvasRenderingContext2D, w: Walk, a: number, b: number): boolean {
   a = Math.max(0, a);
   b = Math.min(w.length, b);
-  if (b - a < 0.5) return;
+  if (b - a < 0.5) return false;
   const p = w.at(a);
   g.beginPath();
   g.moveTo(p.x, p.y);
   for (const s of w.segs) if (s.at > a && s.at < b) g.lineTo(s.x, s.y);
   const q = w.at(b);
   g.lineTo(q.x, q.y);
-  g.stroke();
+  return true;
 }
 
 // Ride markers along the belt, one every `gap` px, moving `speed` px/s the
@@ -29,12 +35,37 @@ export function span(g: CanvasRenderingContext2D, w: Walk, a: number, b: number)
 export function ride(dc: Dc, w: Walk, o: Flow, speed: number, gap: number, fn: (x: number, y: number, dx: number, dy: number, i: number) => void, phase = 0, margin = 0): void {
   if (!o.live || w.length < 1) return;
   const run = (((dc.time * speed - phase) % gap) + gap) % gap;
+  // a marker fades in as it leaves the start and out as it reaches the end,
+  // over this much of the way (it popped in and out at full strength)
+  const fade = Math.max(8 * dc.z, gap * 0.35);
+  const g = dc.g;
+  const base = g.globalAlpha;
   let i = 0;
   for (let d = run; d < w.length; d += gap, i++) {
     if (d < margin || d > w.length - margin) continue;
+    const k = Math.min(1, (d - margin) / fade, (w.length - margin - d) / fade);
+    if (k <= 0.01) continue;
     const q = w.at(o.dir < 0 ? w.length - d : d);
     const s = o.dir < 0 ? -1 : 1;
+    g.globalAlpha = base * k;
     fn(q.x, q.y, q.dx * s, q.dy * s, i);
+  }
+  g.globalAlpha = base;
+}
+
+// Lights `len` long riding the belt like `ride`'s markers, each given as the
+// stretch of the path it covers (arc lengths a..b): stroked with `spanPath`
+// it bends with the belt, where a straight piece along the tangent would
+// stick out across a bend.
+// A light slides on at the start and off at the end, cut by the belt's ends
+// (`spanPath` clips it), never popping in or out whole.
+export function rideAlong(dc: Dc, w: Walk, o: Flow, speed: number, gap: number, len: number, fn: (a: number, b: number) => void): void {
+  if (!o.live || w.length < 1) return;
+  const run = (((dc.time * speed) % gap) + gap) % gap;
+  for (let d = run - Math.ceil(len / gap) * gap; d < w.length + len / 2; d += gap) {
+    const c = o.dir < 0 ? w.length - d : d;
+    const a = Math.max(0, c - len / 2), b = Math.min(w.length, c + len / 2);
+    if (b - a >= 0.5) fn(a, b);
   }
 }
 

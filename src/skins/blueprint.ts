@@ -4,7 +4,8 @@
 import { makeSkin, countBadge, type Theme } from './kit';
 import type { Dc, Rect } from './types';
 import { smooth } from './belts';
-import { hash, rrect, strokeLine, Walk } from './util';
+import { fitText, hash, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp } from './looks';
 
 const INK = '#eef5ff';
 const HI = '#ffe066';
@@ -106,7 +107,7 @@ export const blueprintTheme: Theme = {
   },
 
   // A dimension line: a tick where it starts, an arrow where it lands.
-  belt(dc, pts, o, t) { pts = smooth(dc, pts);
+  belt(dc, pts0, o, t) { const pts = smooth(dc, pts0);
     const g = dc.g;
     const col = o.live ? HI : o.hovered || o.selected ? INK : 'rgba(238,245,255,0.55)';
     g.lineCap = 'butt';
@@ -133,9 +134,17 @@ export const blueprintTheme: Theme = {
     g.moveTo(a.x - a.dy * L - a.dx * L * 0.6, a.y + a.dx * L - a.dy * L * 0.6);
     g.lineTo(a.x + a.dy * L + a.dx * L * 0.6, a.y - a.dx * L + a.dy * L * 0.6);
     g.stroke();
-    for (let i = 1; i + 1 < pts.length; i++) {
+    // (the corners the route has, not the many points its rounding makes:
+    // a ring on each of those piled up into a blob)
+    for (let i = 1; i + 1 < pts0.length; i++) {
+      // on the rounded line, nearest the corner it rounds
+      let best = pts0[i], bd = Infinity;
+      for (const q of pts) {
+        const d = (q[0] - pts0[i][0]) ** 2 + (q[1] - pts0[i][1]) ** 2;
+        if (d < bd) ((bd = d), (best = q));
+      }
       g.beginPath();
-      g.arc(pts[i][0], pts[i][1], Math.max(1.6, 2.2 * dc.z), 0, Math.PI * 2);
+      g.arc(best[0], best[1], Math.max(1.6, 2.2 * dc.z), 0, Math.PI * 2);
       g.stroke();
     }
     const e = w.at(w.length);
@@ -163,6 +172,74 @@ export const blueprintTheme: Theme = {
     g.textBaseline = 'middle';
     g.fillText(n.copy > 1 ? `#${n.copy}` : 'A1', r.x + r.w - s * 1.4, r.y + r.h - s * 0.9);
   },
+};
+
+// The newer pictures as drafting marks: capacity is a scale bar (alternate
+// segments inked, as on a drawing's scale), a pointer's address a callout
+// box with a datum circle, the IN dock's state a drawn circle that the
+// highlighter fills while it serves a call.
+Object.assign(blueprintTheme, { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true }, {
+  look: {
+    cap: {
+      w: (s: number) => s * 4.6,
+      h: (s: number) => Math.max(4, s * 0.55),
+      draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }, col: string) {
+        const n = Math.min(10, c.max);
+        const seg = w / n;
+        const lit = c.used > c.max ? n : Math.round((n * c.used) / c.max);
+        g.strokeStyle = INK; g.lineWidth = 1;
+        g.strokeRect(x + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
+        for (let k = 0; k < n; k++) if (k < lit) ((g.fillStyle = c.used >= c.max ? col : k % 2 ? 'rgba(238,245,255,0.55)' : INK), g.fillRect(x + k * seg + 1, y - h / 2 + 1, seg - 1, h - 2));
+        // the scale's ticks, past the bar
+        g.beginPath();
+        for (let k = 0; k <= n; k += Math.max(1, Math.floor(n / 2))) (g.moveTo(x + k * seg + 0.5, y - h / 2 - 2), g.lineTo(x + k * seg + 0.5, y - h / 2));
+        g.stroke();
+      },
+    },
+    tag: fieldTag((g, x, top, w, h, col) => {
+      g.fillStyle = 'rgba(18,62,110,0.9)'; g.fillRect(x, top, w, h);
+      g.strokeStyle = col === INK ? INK : col; g.lineWidth = 1;
+      g.strokeRect(x + 0.5, top + 0.5, w - 1, h - 1);
+      // the leader's overshoot at the corners, as every drafted box has
+      g.beginPath(); g.moveTo(x - 2, top + 0.5); g.lineTo(x + 3, top + 0.5); g.moveTo(x + w - 3, top + h - 0.5); g.lineTo(x + w + 2, top + h - 0.5); g.stroke();
+    }, { dot: 'ring' }),
+    dock: lightLamp((dc, x, y, r, col) => {
+      const g = dc.g;
+      g.beginPath(); g.arc(x, y, r * 1.3, 0, Math.PI * 2);
+      if (col) ((g.fillStyle = col === blueprintTheme.p.accent ? HI : col), g.fill());
+      g.strokeStyle = INK; g.lineWidth = Math.max(1, 1.2 * dc.z); g.stroke();
+      // the centre mark
+      g.beginPath(); g.moveTo(x - r * 2, y); g.lineTo(x + r * 2, y); g.moveTo(x, y - r * 2); g.lineTo(x, y + r * 2);
+      g.lineWidth = 1; g.stroke();
+    }, { size: 3 }),
+  },
+});
+
+// storage as a drawing's title block: a drafted box, its title cell ruled
+// off with a double line, the name in hand lettering, and the highlighter
+// across the title while it holds a live frame
+blueprintTheme.panel = (dc, r, head, title, live) => {
+  const g = dc.g;
+  g.fillStyle = 'rgba(18,62,110,0.55)';
+  g.fillRect(r.x, r.y, r.w, r.h);
+  drafted(dc, r, INK, Math.max(1, 1.2 * dc.z));
+  const y = head.y + head.h;
+  g.strokeStyle = INK;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(r.x - 3 * dc.z, y); g.lineTo(r.x + r.w + 3 * dc.z, y);
+  g.moveTo(r.x, y + 2 * dc.z); g.lineTo(r.x + r.w, y + 2 * dc.z);
+  g.stroke();
+  const t = fitText(g, title.toUpperCase(), blueprintTheme.ui, Math.max(7, 11 * dc.z), r.x + r.w - head.x - 20 * dc.z, 6);
+  const tw = g.measureText(t).width;
+  if (live) {
+    g.fillStyle = 'rgba(255,224,102,0.35)';
+    g.fillRect(head.x + 5 * dc.z, head.y + head.h * 0.25, tw + 6 * dc.z, head.h * 0.55);
+  }
+  g.fillStyle = INK;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillText(t, head.x + 8 * dc.z, head.y + head.h / 2 + 1);
 };
 
 export const blueprint = makeSkin(blueprintTheme);

@@ -20,6 +20,8 @@ export interface HeapBarPalette {
   ui: (px: number, w?: number) => string;
   mono: (px: number, w?: number) => string;
   radius: number;
+  // a skin's own card in place of the plain one (its edge: the state's colour, or null)
+  body?: (dc: Dc, r: Rect, o: { edge: string | null; live: boolean }) => void;
 }
 
 // sizes in screen pixels: the bar doesn't zoom with the grid
@@ -30,10 +32,9 @@ const byteGlyph = (b: number) => (b >= 33 && b < 127 ? String.fromCharCode(b) : 
 export function drawHeapBar(dc: Dc, r: Rect, b: HeapBarInfo, p: HeapBarPalette): void {
   const g = dc.g;
   const rad = p.radius;
-  rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, rad);
-  g.fillStyle = p.bar;
-  g.fill();
-  if (p.edge) {
+  if (p.body) p.body(dc, r, { edge: b.leaks ? p.err : null, live: !!b.leaks });
+  else rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, rad), (g.fillStyle = p.bar), g.fill();
+  if (p.edge && !p.body) {
     g.strokeStyle = b.leaks ? p.err : p.edge;
     g.lineWidth = 1;
     g.stroke();
@@ -74,17 +75,17 @@ export function drawHeapCard(dc: Dc, r: Rect, c: HeapCardInfo, p: HeapBarPalette
     g.translate(-(r.x + r.w / 2), -r.y);
   }
   const col = c.state === 'leak' || c.state === 'lost' ? p.err : c.state === 'new' || c.recent ? p.flow : p.edge;
-  rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, p.radius);
-  g.fillStyle = p.card;
-  g.fill();
-  if (col) {
+  if (p.body) p.body(dc, r, { edge: col === p.edge ? null : col, live: col !== p.edge });
+  else rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, p.radius), (g.fillStyle = p.card), g.fill();
+  if (col && (!p.body || c.state === 'leak' || c.state === 'lost')) {
+    if (p.body) rrect(g, r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5, p.radius); // a lost block: the dashed edge inside its card
     g.strokeStyle = col;
     g.lineWidth = c.state === 'leak' || c.state === 'lost' || c.state === 'new' ? 1.5 : 1;
     if (c.state === 'leak' || c.state === 'lost') g.setLineDash([4, 3]);
     g.stroke();
     g.setLineDash([]);
   }
-  if (!p.edge && col) ((g.fillStyle = col), g.fillRect(r.x, r.y, 2, r.h)); // shade-only skins: a mark on the left
+  if (!p.edge && !p.body && col) ((g.fillStyle = col), g.fillRect(r.x, r.y, 2, r.h)); // shade-only skins: a mark on the left
   const pad = HEAP_CARD.pad;
   const inner = r.w - pad * 2;
   g.textBaseline = 'middle';

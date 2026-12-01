@@ -18,6 +18,8 @@ export interface TypeShelfPalette {
   ui: (px: number, w?: number) => string;
   mono: (px: number, w?: number) => string;
   radius: number;
+  // a skin's own panel in place of the plain card and title band (its edge: the accent while the type is in use, or null)
+  body?: (dc: Dc, r: Rect, o: { edge: string | null; live: boolean }) => void;
 }
 
 // geometry in grid cells, shared with the engine's layout
@@ -29,6 +31,17 @@ const px = (dc: Dc, v: number, min = 1) => Math.max(min, v * dc.z);
 export function drawTypeCard(dc: Dc, r: Rect, t: TypeCardInfo, p: TypeShelfPalette): void {
   const g = dc.g;
   const rad = p.radius ? px(dc, p.radius, 2) : 0;
+  const cs = dc.cs;
+  const headH = TYPE_CARD.head * cs;
+  if (p.body) {
+    p.body(dc, r, { edge: t.inUse ? p.accent : null, live: t.inUse });
+    // its title band: a shade of the skin's own card under the name
+    g.save();
+    g.globalAlpha *= 0.55;
+    g.fillStyle = p.head;
+    g.fillRect(r.x + px(dc, 2), r.y + px(dc, 2), r.w - px(dc, 4), headH - px(dc, 2));
+    g.restore();
+  } else {
   rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, rad);
   g.fillStyle = p.card;
   g.fill();
@@ -37,8 +50,6 @@ export function drawTypeCard(dc: Dc, r: Rect, t: TypeCardInfo, p: TypeShelfPalet
     g.lineWidth = 1;
     g.stroke();
   }
-  const cs = dc.cs;
-  const headH = TYPE_CARD.head * cs;
   g.save();
   rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, rad);
   g.clip();
@@ -46,6 +57,7 @@ export function drawTypeCard(dc: Dc, r: Rect, t: TypeCardInfo, p: TypeShelfPalet
   g.fillRect(r.x, r.y, r.w, headH);
   if (!p.edge && t.inUse) ((g.fillStyle = p.accent), g.fillRect(r.x, r.y, px(dc, 2, 1.5), r.h));
   g.restore();
+  }
   const pad = px(dc, 8);
   const inner = r.w - pad * 2;
   g.textBaseline = 'middle';

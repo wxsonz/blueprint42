@@ -4,7 +4,11 @@
 // Frames are the playlist; pointers are amber.
 import type { Dc, IconKind, Rect, Skin } from './types';
 import { smooth } from './belts';
-import { arrowHead, baseName, beltMid, brackets, dotGround, type DotGround, drawPast, fitText, hash, snapRect, strokeLine, Walk } from './util';
+import { argLine, arrowHead, baseName, beltMid, brackets, dotGround, type DotGround, drawCap, drawPast, drawRuns, drawTag, fitText, hash, hiddenLines, platePath, snapRect, strokeLine, tailLines, tailRuns, Walk } from './util';
+import { fieldTag, lightLamp } from './looks';
+import { panelParts } from './storage';
+import { drawHeapBar, drawHeapCard, type HeapBarPalette } from './heapbar';
+import { drawTypeCard } from './typeshelf';
 import { genericIcon } from './icons';
 import { drawCrate, drawInterior, drawSprite, drawStrip, type SpritePalette } from './sprites';
 
@@ -19,7 +23,7 @@ const SEL = '#0000c6';
 const PIX = (px: number) => `${px}px Silkscreen, "DejaVu Sans Mono", monospace`;
 const VT = (px: number) => `${px}px VT323, "DejaVu Sans Mono", monospace`;
 const px = (dc: Dc, v: number, min = 1) => Math.max(min, Math.round(v * dc.z));
-const spritePalette: SpritePalette = { body: '#303044', edge: '#08080c', track: LCD_BG, cell: '#143714', text: '#e8e8d0', muted: '#77798c', accent: LCD, marker: AMBER, selection: LCD, font: (s) => VT(s * 1.35), radius: 1 }; // VT323 keeps the data's case (Silkscreen is capitals only)
+const spritePalette: SpritePalette = { body: '#303044', edge: '#08080c', track: LCD_BG, cell: '#143714', text: '#e8e8d0', muted: '#77798c', accent: LCD, marker: AMBER, selection: LCD, font: (s) => VT(s * 1.35), radius: 1, full: AMBER, over: RED, get capLook() { return CAP; } }; // VT323 keeps the data's case (Silkscreen is capitals only)
 
 function metal(g: CanvasRenderingContext2D, r: Rect): void {
   const grad = g.createLinearGradient(0, r.y, 0, r.y + r.h);
@@ -96,6 +100,41 @@ function glyph(g: CanvasRenderingContext2D, kind: number, cx: number, cy: number
   }
 }
 
+// The newer pictures from the player's own parts: capacity is its volume
+// bar (LED segments green to yellow to red, the way the slider's trough is
+// coloured), a pointer's address an amber reading in a small LCD, the IN
+// dock's state the play-state glyph the LCD shows (▶ playing, ❚❚ waiting,
+// ■ stopped, red when it crashed).
+const CAP = {
+  w: (s: number, c: { max: number }) => Math.min(10, c.max) * Math.max(3, s * 0.42) + 2,
+  h: (s: number) => Math.max(5, s * 0.55),
+  draw(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, c: { used: number; max: number }) {
+    g.fillStyle = LCD_BG;
+    g.fillRect(x, y - h / 2, w, h);
+    const n = Math.min(10, c.max);
+    const seg = (w - 2) / n;
+    const lit = c.used > c.max ? n : Math.round((n * c.used) / c.max);
+    for (let k = 0; k < n; k++) {
+      const u = n === 1 ? 1 : k / (n - 1);
+      g.fillStyle = k >= lit ? '#0f260f' : c.used > c.max ? RED : u < 0.55 ? '#18c818' : u < 0.85 ? '#d8d818' : '#f04818';
+      g.fillRect(Math.round(x + 1 + k * seg), Math.round(y - h / 2 + 1), Math.max(1, Math.floor(seg - 1)), Math.round(h - 2));
+    }
+  },
+};
+const TAG = fieldTag((g, x, top, w, h, col) => {
+  lcdBox(g, { x: Math.round(x), y: Math.round(top), w: Math.round(w), h: Math.round(h) });
+  g.strokeStyle = col;
+  g.globalAlpha = 0.5;
+  g.strokeRect(Math.round(x) + 0.5, Math.round(top) + 0.5, Math.round(w) - 1, Math.round(h) - 1);
+  g.globalAlpha = 1;
+});
+const LAMP = lightLamp((dc, x, y, r, col, st) => {
+  const kind = st === 'running' ? 1 : st === 'waiting' ? 2 : 3;
+  glyph(dc.g, kind, x, y, r * 2.2, col ?? '#3c3c54');
+}, { size: 3, run: LCD });
+const capOpts = (dc: Dc, faint = '#a8a8c0') => ({ font: (s: number) => VT(s * 1.3), size: px(dc, 11, 7), faint, full: AMBER, over: RED, track: LCD_BG, look: CAP });
+const heapPalette: HeapBarPalette = { bar: '#23232f', card: LCD_BG, edge: '#08080c', text: '#e8e8d0', muted: '#a8a8c0', faint: '#77798c', flow: LCD, ptr: AMBER, err: RED, cell: '#143714', ui: (s) => PIX(Math.max(6, s * 0.8)), mono: (s) => VT(s * 1.35), radius: 0 };
+
 function analyzer(dc: Dc, r: Rect, mode: 'run' | 'hold' | 'off'): void {
   const g = dc.g;
   const n = 12;
@@ -122,6 +161,8 @@ export const amp: Skin = {
   blurb: 'a 90s media player: LCDs, analyzers, playlists',
   casing: '#0d0d14',
   spotlight: 'rgba(3,3,8,0.66)',
+  capacity: true,
+  normMarks: true,
   strip(dc, r, info) { drawStrip(dc, r, info, spritePalette); },
   sprite(dc, r, kind, info) { drawSprite(dc, r, kind, info, spritePalette); },
   crate(dc, x, y, c) { drawCrate(dc, x, y, c, spritePalette); },
@@ -166,8 +207,15 @@ export const amp: Skin = {
       for (let k = 0, d = shift; d < walk.length; d += gap, k++) {
         const q = walk.at(o.dir < 0 ? walk.length - d : d);
         const idx = o.dir < 0 ? base - k : k - base;
-        const h = Math.max(1, Math.round(maxH * (0.25 + 0.75 * hash(idx + 3))));
+        let h = Math.max(1, Math.round(maxH * (0.25 + 0.75 * hash(idx + 3))));
+        // on a bend the bars keep to the groove: full height they fanned
+        // across each other on the inside of the curve
+        const c = o.dir < 0 ? walk.length - d : d;
+        const q0 = walk.at(c - gap), q1 = walk.at(c + gap);
+        if (q0.dx * q1.dx + q0.dy * q1.dy < 0.97) h = Math.min(h, Math.max(1, Math.round(w / 2 - 1)));
         const nx = -q.dy, ny = q.dx;
+        // fading in at the start and out at the end, not popping
+        g.globalAlpha = Math.max(0, Math.min(1, d / (gap * 3), (walk.length - d) / (gap * 3)));
         // the bar itself: a stroke across the groove, centred on the line
         g.beginPath();
         g.moveTo(q.x + nx * h, q.y + ny * h);
@@ -184,6 +232,7 @@ export const amp: Skin = {
         g.strokeStyle = '#d8ff70';
         g.stroke();
       }
+      g.globalAlpha = 1;
     }
     const end = walk.at(walk.length);
     arrowHead(g, end.x, end.y, end.dx, end.dy, Math.max(5, 8 * dc.z), o.live ? LCD : '#6c6c88');
@@ -265,7 +314,11 @@ export const amp: Skin = {
     g.fillText(fitText(g, status, VT, sf, r.w - px(dc, 40), 6), r.x + px(dc, 6), sy);
     g.textAlign = 'right';
     g.fillStyle = '#a8a8c0';
-    g.fillText(m.depth > 1 ? `x${m.depth}` : m.pinned ? 'PIN' : '', r.x + r.w - px(dc, 6), sy);
+    const capW = m.cap ? drawCap(g, { ...m.cap, unit: 'FNS' }, r.x + r.w - px(dc, 6), sy, capOpts(dc)) + px(dc, 6) : 0;
+    g.font = VT(sf);
+    g.textAlign = 'right';
+    g.fillStyle = '#a8a8c0';
+    g.fillText(m.depth > 1 ? `x${m.depth}` : m.pinned ? 'PIN' : '', r.x + r.w - px(dc, 6) - capW, sy);
     // ports
     g.fillStyle = '#07070b';
     const ph = (ys: number[]) => Math.min(px(dc, 10, 5), ys.length > 1 ? (ys[1] - ys[0]) * 0.7 : 99);
@@ -295,7 +348,15 @@ export const amp: Skin = {
     const h = snapRect(w.head);
     const mg = px(dc, 3);
     metal(g, { x: h.x + 2, y: h.y + 2, w: h.w - 4, h: h.h - 3 });
-    strip(dc, { x: h.x + 2 + mg, y: h.y + 2 + mg, w: h.w - 4 - 2 * mg, h: h.h - 3 - 2 * mg }, `${w.name.toUpperCase()}${w.pinned ? '  [PIN]' : ''}`, w.live);
+    // the Norm's 5 definitions on the metal at the right, the strip in what's left
+    let capW = 0;
+    if (w.cap) {
+      g.font = VT(px(dc, 11, 7) * 1.3);
+      capW = g.measureText(`${w.cap.used}/${w.cap.max} FNS`).width + CAP.w(px(dc, 11, 7), w.cap) + px(dc, 14);
+      if (capW > h.w * 0.45) capW = 0;
+      else drawCap(g, { ...w.cap, unit: 'FNS' }, h.x + h.w - 2 - mg - px(dc, 2), h.y + h.h / 2 + 0.5, capOpts(dc));
+    }
+    strip(dc, { x: h.x + 2 + mg, y: h.y + 2 + mg, w: h.w - 4 - 2 * mg - capW, h: h.h - 3 - 2 * mg }, `${w.name.toUpperCase()}${w.pinned ? '  [PIN]' : ''}`, w.live);
     if (w.selected || w.hovered) {
       g.strokeStyle = w.selected ? LCD : '#8080a8';
       g.lineWidth = w.selected ? 2 : 1;
@@ -459,7 +520,13 @@ export const amp: Skin = {
       metal(g, { x: r.x + o, y: r.y + o, w: r.w, h: r.h });
     }
     metal(g, r);
-    const head = { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: Math.round(f.head.h) - 4 };
+    const inset = Math.round(f.head.x - r.x);
+    let capW = 0;
+    if (f.cap) {
+      capW = drawCap(g, f.cap, r.x + r.w - px(dc, 5), r.y + Math.round(f.head.h) / 2, capOpts(dc)) + px(dc, 6);
+      if (capW > r.w * 0.5) capW = 0;
+    }
+    const head = { x: r.x + 2 + inset, y: r.y + 2, w: r.w - 4 - inset - capW, h: Math.round(f.head.h) - 4 };
     strip(dc, head, f.title ? (f.mode === 'returned' ? `${f.title} · LAST RUN` : f.title) : f.mode === 'live' ? 'STACK FRAME' : f.mode === 'returned' ? 'RETURNED' : 'NO FRAME', f.mode === 'live');
     const body = { x: r.x + 3, y: r.y + Math.round(f.head.h) - 1, w: r.w - 6, h: r.h - Math.round(f.head.h) - 2 };
     g.fillStyle = LCD_BG;
@@ -480,6 +547,10 @@ export const amp: Skin = {
       const label = row.depth ? row.name : `${++n}. ${row.name}`;
       g.fillText(fitText(g, label, VT, fs, rr.w * 0.55, 7), rr.x + px(dc, 4), rr.y + rr.h / 2 + 1);
       g.textAlign = 'right';
+      if (row.tag && !row.recent) {
+        drawTag(g, row.tag, rr.x + rr.w - px(dc, 3), rr.y + rr.h / 2, rr.w * 0.45, { font: (s) => VT(s * 1.3), size: px(dc, 11, 7), col: row.kind === 'dangling' ? RED : AMBER, fill: null, h: rr.h - px(dc, 3, 2), radius: 0, look: TAG });
+        return;
+      }
       const val = row.value || '--';
       g.fillStyle =
         f.mode !== 'live' || row.recent ? base :
@@ -527,22 +598,41 @@ export const amp: Skin = {
     const lcd = { x: r.x + px(dc, 6), y: r.y + px(dc, 17), w: r.w - px(dc, 12), h: r.h - px(dc, 24) };
     lcdBox(g, lcd);
     g.textBaseline = 'middle';
+    // what it printed scrolls along the top of the LCD (stderr in red); the
+    // big readout sits under it
+    const lf = px(dc, 14, 8);
+    const room = p.lines ?? 2;
+    const more = hiddenLines(p.out, room);
+    const out = p.out ? tailLines(p.out, room) : [];
+    const runs = p.errSpans?.length ? tailRuns(p.out, p.errSpans, room) : null;
+    g.font = VT(lf);
+    g.textAlign = 'left';
+    g.fillStyle = LCD_DIM;
+    g.fillText(fitText(g, `$ ./${argLine(p.args)}${more ? `  +${more} ↑` : ''}`, VT, lf, lcd.w - 8, 7), lcd.x + 4, lcd.y + lf * 0.6);
+    out.forEach((l, i) => {
+      const y = lcd.y + lf * 0.6 + (i + 1) * lf * 0.85;
+      g.font = VT(lf);
+      if (runs?.[i]) drawRuns(g, runs[i], lcd.x + 4, y, lcd.w - 8, LCD, RED);
+      else ((g.fillStyle = LCD), g.fillText(fitText(g, l, VT, lf, lcd.w - 8, 7), lcd.x + 4, y));
+    });
+    const top = lcd.y + lf * 0.6 + (out.length + 0.6) * lf * 0.85;
+    const big = out.length ? 0.55 : 1;
     g.textAlign = 'center';
     const cx = lcd.x + lcd.w / 2;
-    const cy = lcd.y + lcd.h / 2;
+    const cy = out.length ? Math.min(lcd.y + lcd.h - px(dc, 12), (top + lcd.y + lcd.h) / 2) : lcd.y + lcd.h / 2;
     if (p.state === 'done' && p.exit !== null) {
       g.font = VT(px(dc, 14, 7));
       g.fillStyle = LCD_DIM;
-      g.fillText('EXIT CODE', cx, lcd.y + px(dc, 12));
-      g.font = VT(px(dc, 46, 16));
+      if (!out.length) g.fillText('EXIT CODE', cx, lcd.y + px(dc, 12));
+      g.font = VT(px(dc, 46 * big, 12));
       g.fillStyle = LCD;
-      g.fillText(fitText(g, p.exit, VT, px(dc, 46, 16), lcd.w - 8, 10), cx, cy + px(dc, 8));
+      g.fillText(fitText(g, out.length ? `EXIT ${p.exit}` : p.exit, VT, px(dc, 46 * big, 12), lcd.w - 8, 10), cx, cy + (out.length ? 0 : px(dc, 8)));
     } else if (p.state === 'crashed') {
-      g.font = VT(px(dc, 30, 12));
+      g.font = VT(px(dc, 30 * big, 12));
       g.fillStyle = Math.floor(dc.time * 2.5) % 2 ? RED : '#6a1810';
       g.fillText('CRASH', cx, cy);
     } else {
-      g.font = VT(px(dc, 40, 14));
+      g.font = VT(px(dc, 40 * big, 12));
       g.fillStyle = p.state === 'running' ? LCD : LCD_DIM;
       const t = p.state === 'running' ? (Math.floor(dc.time * 2) % 2 ? '▶ RUN' : '▶ RUN ') : '--:--';
       g.fillText(t, cx, cy);
@@ -553,20 +643,21 @@ export const amp: Skin = {
     }
   },
 
-  plate(dc, x, y, text, kind) {
+  plate(dc, x, y, text, kind, role) {
     const g = dc.g;
     const fs = px(dc, 17, 9);
     g.font = VT(fs);
-    const w = Math.round(g.measureText(text).width + px(dc, 10));
     const h = Math.round(fs * 0.95);
+    const w = Math.round(g.measureText(text).width + px(dc, 10) + (role ? h * 0.6 : 0));
     const bx = Math.round(x - w / 2);
     const by = Math.round(y - h / 2);
     const col = kind === 'ptr' ? AMBER : kind === 'ret' ? '#ffffff' : kind === 'void' ? LCD_DIM : LCD;
     g.fillStyle = LCD_BG;
-    g.fillRect(bx, by, w, h);
     g.strokeStyle = kind === 'ret' ? LCD : col;
     g.lineWidth = 1;
-    g.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+    // a belt's argument or return value: the LCD cut to its role's shape
+    if (role) (platePath(g, bx + w / 2 + 0.5, by + h / 2 + 0.5, w, h, role), g.fill(), g.stroke());
+    else (g.fillRect(bx, by, w, h), g.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1));
     g.shadowColor = col;
     g.shadowBlur = 6;
     g.fillStyle = col;
@@ -664,3 +755,26 @@ export const amp: Skin = {
     }
   },
 };
+
+// the IN dock, printf's buffer and stdin as its playlists, the LCD's
+// play-state glyph their light; the heap's cards and the types as small
+// players (gunmetal round an LCD)
+Object.assign(amp, panelParts(amp, LAMP, {
+  state: (st, stale) => (stale ? '#3c3c54' : st === 'running' ? LCD : st === 'waiting' ? AMBER : st === 'error' ? RED : '#3c3c54'),
+  accent: () => LCD,
+  line: () => '#07070b',
+  ports: (dc, r, ins) => {
+    dc.g.fillStyle = '#07070b';
+    for (const y of ins) dc.g.fillRect(r.x - px(dc, 3), y - px(dc, 4), px(dc, 3), px(dc, 8));
+  },
+}));
+const player = (screen: boolean) => (dc: Dc, r0: Rect, o: { edge: string | null }) => {
+  const g = dc.g;
+  const r = snapRect(r0);
+  metal(g, r);
+  if (screen) lcdBox(g, { x: r.x + 3, y: r.y + 3, w: r.w - 6, h: r.h - 6 });
+  if (o.edge) ((g.strokeStyle = o.edge), (g.lineWidth = 1), g.strokeRect(r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3));
+};
+amp.heapBar = (dc, r, b) => drawHeapBar(dc, r, b, { ...heapPalette, body: player(false) });
+amp.heapCard = (dc, r, c) => drawHeapCard(dc, r, c, { ...heapPalette, body: player(true) });
+amp.typeCard = (dc, r, t) => drawTypeCard(dc, r, t, { card: LCD_BG, head: '#16161f', edge: '#08080c', text: '#e8e8d0', muted: LCD, faint: LCD_DIM, name: '#a8a8c0', accent: AMBER, ui: (s) => PIX(Math.max(6, s * 0.8)), mono: (s) => VT(s * 1.35), radius: 0, body: player(true) });

@@ -2,10 +2,12 @@
 // Leopard, OS X Yosemite, macOS Big Sur and macOS Tahoe (Liquid Glass).
 // (Mac OS X 10.0–10.4 "Aqua" is its own hand-written skin.) Mac windows put
 // their controls on the left and centre their titles.
-import { barberPole, chevron, layers, ride, smooth } from './belts';
+import { barberPole, chevron, layers, ride, rideAlong, smooth, spanPath } from './belts';
 import { backdrop, countBadge, glassBehind, makeSkin, plainCard, type Theme } from './kit';
 import type { Dc, Pt, Rect } from './types';
 import { arrowHead, fitText, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp, listPanel, plainField, progressCap, type ListLook } from './looks';
+import { SLOT_PX } from '../machine';
 
 const SANS = (family: string) => (px: number, w = 400) => `${w >= 600 ? 700 : w} ${px}px ${family}`;
 const MONO = (family: string) => (px: number, w = 400) => `${w >= 600 ? 700 : 400} ${px}px ${family}`;
@@ -304,14 +306,13 @@ export const leopardTheme: Theme = {
     if (o.live) {
       const len = Math.max(10, 16 * z);
       g.lineCap = 'round';
-      ride(dc, walk, o, 60 * z, Math.max(28, 46 * z), (x, y, dx, dy) => {
-        const a = { x: x - dx * len / 2, y: y - dy * len / 2 }, b = { x: x + dx * len / 2, y: y + dy * len / 2 };
-        g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y);
+      // each light follows the belt round a bend (a straight piece stuck out)
+      rideAlong(dc, walk, o, 60 * z, Math.max(28, 46 * z), len, (a, b) => {
+        if (!spanPath(g, walk, a, b)) return;
         g.lineWidth = w + 1; g.strokeStyle = '#1d4fa8'; g.stroke();
         g.lineWidth = w - 1.5; g.strokeStyle = '#4f93f0'; g.stroke();
-        g.beginPath(); g.moveTo(a.x + dy * 0, a.y - w * 0.15); g.lineTo(b.x, b.y - w * 0.15);
         g.lineWidth = Math.max(1, w * 0.3); g.strokeStyle = 'rgba(255,255,255,0.75)'; g.stroke();
-      }, 0, len);
+      });
     }
     const e = walk.at(walk.length);
     arrowHead(g, e.x, e.y, e.dx, e.dy, Math.max(6, 9 * z), o.live ? '#1d4fa8' : '#555555');
@@ -402,10 +403,11 @@ export const yosemiteTheme: Theme = {
     if (o.live) {
       const len = Math.max(12, 30 * z);
       g.lineCap = 'round';
-      ride(dc, walk, o, 90 * z, Math.max(60, 120 * z), (x, y, dx, dy) => {
-        g.beginPath(); g.moveTo(x - dx * len / 2, y - dy * len / 2); g.lineTo(x + dx * len / 2, y + dy * len / 2);
+      // each light follows the belt round a bend (a straight piece stuck out)
+      rideAlong(dc, walk, o, 90 * z, Math.max(60, 120 * z), len, (a, b) => {
+        if (!spanPath(g, walk, a, b)) return;
         g.lineWidth = w - 1; g.strokeStyle = 'rgba(200,228,255,0.9)'; g.stroke();
-      }, 0, len / 2);
+      });
     }
     const e = walk.at(walk.length);
     g.lineWidth = Math.max(1.6, 2 * z);
@@ -603,11 +605,12 @@ function tahoeOf(dark: boolean): Theme {
       const walk = new Walk(pts);
       if (o.live) {
         const len = Math.max(10, 18 * z);
-        ride(dc, walk, o, 70 * z, Math.max(36, 60 * z), (x, y, dx, dy) => {
-          g.beginPath(); g.moveTo(x - dx * len / 2, y - dy * len / 2); g.lineTo(x + dx * len / 2, y + dy * len / 2);
+        // each light follows the belt round a bend (a straight piece stuck out)
+        rideAlong(dc, walk, o, 70 * z, Math.max(36, 60 * z), len, (a, b) => {
+          if (!spanPath(g, walk, a, b)) return;
           g.lineWidth = w - 3; g.strokeStyle = 'rgba(255,255,255,0.7)'; g.stroke();
           g.lineWidth = Math.max(1, w - 6); g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke();
-        }, 0, len);
+        });
       }
       const e = walk.at(walk.length);
       arrowHead(g, e.x, e.y, e.dx, e.dy, Math.max(6, 9 * z), o.live ? (dark ? '#64a8ff' : '#0a84ff') : dark ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.95)');
@@ -749,11 +752,134 @@ function tahoeOf(dark: boolean): Theme {
 }
 export const tahoeTheme = tahoeOf(false);
 
-export const system7 = makeSkin(system7Theme);
-export const platinum = makeSkin(platinumTheme);
-export const leopard = makeSkin(leopardTheme);
-export const yosemite = makeSkin(yosemiteTheme);
-export const bigsur = { ...makeSkin(bigSurTheme), mode: 'light' as const };
-export const tahoe = { ...makeSkin(tahoeTheme), mode: 'light' as const };
-export const bigsurDark = { ...makeSkin(bigSurOf(true)), variantOf: 'bigsur', mode: 'dark' as const };
-export const tahoeDark = { ...makeSkin(tahoeOf(true)), variantOf: 'tahoe', mode: 'dark' as const };
+// ---------------- the newer pictures, from each era's own controls ----------------
+// Capacity is the era's progress bar; a pointer's address its text field
+// (System 7, OS 9) or, from Leopard on, the token Mail and the Finder draw
+// for a recipient or a tag (NSTokenField's blue lozenge: an address that
+// stands for something); the IN dock's state its radio button (System 7,
+// OS 9) or one traffic light (Leopard on).
+const FLAGS = { ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true } as const;
+
+// a radio button: a ring; checked, the dot inside (1-bit, or bevelled grey)
+function macRadio(bevel: boolean) {
+  return (dc: Dc, x: number, y: number, r: number, col: string | null) => {
+    const g = dc.g;
+    g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2);
+    if (bevel) {
+      const well = g.createLinearGradient(x - r, y - r, x + r, y + r);
+      well.addColorStop(0, '#ffffff'); well.addColorStop(1, '#aaaaaa');
+      g.fillStyle = well;
+    } else g.fillStyle = '#ffffff';
+    g.fill();
+    g.strokeStyle = '#000000'; g.lineWidth = 1; g.stroke();
+    if (!col) return;
+    g.beginPath(); g.arc(x, y, r * 0.75, 0, Math.PI * 2);
+    g.fillStyle = bevel ? col : '#000000';
+    g.fill();
+  };
+}
+
+// one traffic light: lit in the state's colour (glossy, flat or glass), grey when off
+function oneLight(style: 'gloss' | 'flat' | 'glass') {
+  return (dc: Dc, x: number, y: number, r: number, col: string | null) => {
+    const g = dc.g;
+    const c = col ?? '#c8c8c8';
+    const d = r * 2.6;
+    g.beginPath(); g.arc(x, y, d / 2, 0, Math.PI * 2);
+    if (style === 'gloss' && /^#[0-9a-f]{6}$/i.test(c)) {
+      const grad = g.createRadialGradient(x, y - d * 0.25, d * 0.05, x, y, d * 0.55);
+      grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.35, c); grad.addColorStop(1, shade(c, -0.35));
+      g.fillStyle = grad;
+    } else g.fillStyle = c;
+    g.fill();
+    g.strokeStyle = style === 'glass' ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.25)';
+    g.lineWidth = Math.max(0.6, 0.8 * dc.z);
+    g.stroke();
+  };
+}
+
+// a token: a capsule in the era's blue, its text in the pointer's colour
+function token(fill: string | CanvasGradient | ((g: CanvasRenderingContext2D, top: number, h: number) => string | CanvasGradient), edge: string) {
+  return (g: CanvasRenderingContext2D, x: number, top: number, w: number, h: number) => {
+    rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, h / 2);
+    g.fillStyle = typeof fill === 'function' ? fill(g, top, h) : fill;
+    g.fill();
+    g.strokeStyle = edge;
+    g.lineWidth = 1;
+    g.stroke();
+  };
+}
+
+function withMacLook(t: Theme, era: 'system7' | 'platinum' | 'leopard' | 'yosemite' | 'bigsur' | 'tahoe', dark = false): Theme {
+  const W = t.window!;
+  const cap = progressCap(W.progress, { unit: era === 'system7' || era === 'platinum' ? 12 : 10 });
+  const looks = {
+    system7: { tag: fieldTag(plainField('#ffffff', '#000000', 0), { ink: '#000000' }), dock: lightLamp(macRadio(false), { size: 2.8 }) },
+    // OS 9's edit text: white, sunk into the grey (dark top and left, white lip)
+    platinum: {
+      tag: fieldTag((g, x, top, w, h) => {
+        g.fillStyle = '#ffffff'; g.fillRect(x, top, w, h);
+        g.fillStyle = '#777777'; g.fillRect(x, top, w, 1); g.fillRect(x, top, 1, h);
+        g.fillStyle = '#eeeeee'; g.fillRect(x, top + h - 1, w, 1); g.fillRect(x + w - 1, top, 1, h);
+      }),
+      dock: lightLamp(macRadio(true), { size: 2.8 }),
+    },
+    // Leopard's tokens: a pale blue gel capsule
+    leopard: {
+      tag: fieldTag(token((g, top, h) => { const gr = g.createLinearGradient(0, top, 0, top + h); gr.addColorStop(0, '#e6eefb'); gr.addColorStop(1, '#bcd0f2'); return gr; }, '#8fa9d9')),
+      dock: lightLamp(oneLight('gloss'), { size: 2.8 }),
+    },
+    yosemite: { tag: fieldTag(token('#dce8fc', '#a9c4f5')), dock: lightLamp(oneLight('flat'), { size: 2.6 }) },
+    bigsur: { tag: fieldTag(token(dark ? '#25446e' : '#dde9fd', dark ? '#3c64a0' : '#b3cdf7')), dock: lightLamp(oneLight('flat'), { size: 2.6 }) },
+    // Liquid Glass: a clear capsule with a lit rim
+    tahoe: {
+      tag: fieldTag(token(dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.7)', dark ? 'rgba(255,255,255,0.35)' : 'rgba(10,132,255,0.45)')),
+      dock: lightLamp(oneLight('glass'), { size: 2.6 }),
+    },
+  }[era];
+  // storage as the era's list view: System 7's plain list window with its
+  // one-pixel shadow, OS 9's bevelled column headers, Leopard's and
+  // Yosemite's striped Finder lists, Big Sur's and Tahoe's inset tables
+  const L = ({
+    system7: {
+      body: '#ffffff', edge: '#000000', head: () => {}, rule: '#000000', ink: () => '#000000', font: t.ui, size: 11, titleCase: 'title',
+      shadow: (dc: Dc, r: Rect) => ((dc.g.fillStyle = '#000000'), dc.g.fillRect(Math.round(r.x) + 1, Math.round(r.y) + 1, Math.round(r.w), Math.round(r.h))),
+    },
+    platinum: {
+      body: '#ffffff', edge: '#5a5a5a', ink: () => '#000000', font: t.ui, size: 10.5, titleCase: 'title', sep: '#888888',
+      head: (g: CanvasRenderingContext2D, r: Rect) => {
+        g.fillStyle = '#dddddd'; g.fillRect(r.x, r.y, r.w, r.h);
+        g.fillStyle = '#ffffff'; g.fillRect(r.x, r.y, r.w, 1); g.fillRect(r.x, r.y, 1, r.h);
+        g.fillStyle = '#999999'; g.fillRect(r.x, r.y + r.h - 1, r.w, 1);
+      },
+    },
+    leopard: {
+      body: '#ffffff', edge: '#a5a5a5', head: (g: CanvasRenderingContext2D, r: Rect) => { const gr = g.createLinearGradient(0, r.y, 0, r.y + r.h); gr.addColorStop(0, '#f6f6f6'); gr.addColorStop(1, '#dcdcdc'); g.fillStyle = gr; g.fillRect(r.x, r.y, r.w, r.h); },
+      rule: '#9a9a9a', sep: '#c4c4c4', stripe: '#edf3fe', ink: () => '#000000', font: t.ui, size: 10.5, titleCase: 'title',
+    },
+    yosemite: {
+      body: '#ffffff', edge: '#d6d6d6', head: () => {}, rule: '#e2e2e2', sep: '#e2e2e2', stripe: '#f5f5f5', ink: () => '#4d4d4d', font: t.ui, size: 10.5, titleCase: 'title',
+    },
+    bigsur: {
+      body: dark ? '#2a2a2e' : '#ffffff', edge: dark ? '#3d3d42' : '#dcdcdc', radius: 10, head: () => {}, rule: dark ? '#3a3a3e' : '#ececec',
+      stripe: dark ? '#2f2f34' : '#f4f5f5', ink: () => (dark ? '#98989d' : '#6e6e73'), font: t.ui, size: 10.5, weight: 600, titleCase: 'title',
+    },
+    tahoe: {
+      body: dark ? 'rgba(44,44,52,0.82)' : 'rgba(255,255,255,0.82)', edge: dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.95)', radius: 14, head: () => {},
+      rule: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', stripe: dark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.025)',
+      ink: () => (dark ? '#a1a1a6' : '#6e6e73'), font: t.ui, size: 10.5, weight: 600, titleCase: 'title',
+      // the glass's lit top edge
+      after: (dc: Dc, r: Rect) => { rrect(dc.g, r.x + 1.5, r.y + 1.5, r.w - 3, r.h - 3, Math.max(1, 13 * dc.z)); dc.g.strokeStyle = dark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.6)'; dc.g.lineWidth = 1; dc.g.stroke(); },
+    },
+  } satisfies Record<typeof era, ListLook>)[era];
+  return Object.assign(t, FLAGS, { look: { cap, ...looks }, panel: listPanel(L, SLOT_PX) });
+}
+
+export const system7 = makeSkin(withMacLook(system7Theme, 'system7'));
+export const platinum = makeSkin(withMacLook(platinumTheme, 'platinum'));
+export const leopard = makeSkin(withMacLook(leopardTheme, 'leopard'));
+export const yosemite = makeSkin(withMacLook(yosemiteTheme, 'yosemite'));
+export const bigsur = { ...makeSkin(withMacLook(bigSurTheme, 'bigsur')), mode: 'light' as const };
+export const tahoe = { ...makeSkin(withMacLook(tahoeTheme, 'tahoe')), mode: 'light' as const };
+export const bigsurDark = { ...makeSkin(withMacLook(bigSurOf(true), 'bigsur', true)), variantOf: 'bigsur', mode: 'dark' as const };
+export const tahoeDark = { ...makeSkin(withMacLook(tahoeOf(true), 'tahoe', true)), variantOf: 'tahoe', mode: 'dark' as const };

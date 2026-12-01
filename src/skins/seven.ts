@@ -5,6 +5,8 @@ import { smooth, span } from './belts';
 import { backdrop, countBadge, glassBehind, makeSkin, plainCard, softShadow, type Theme } from './kit';
 import type { Dc, Pt, Rect } from './types';
 import { arrowHead, fitText, hash, rrect, strokeLine, Walk } from './util';
+import { fieldTag, lightLamp, listPanel, progressCap } from './looks';
+import { SLOT_PX } from '../machine';
 
 const UI = (px: number, w = 400) => `${w >= 600 ? 600 : 400} ${px}px "Segoe UI", "Open Sans", "DejaVu Sans", sans-serif`;
 
@@ -103,6 +105,7 @@ export const sevenTheme: Theme = {
     param: '#1d5aa8', cell: '#cce4f7', track: '#ffffff',
   },
   pulseColor: 'rgba(51,153,255,0.85)',
+  ptrTags: true, plateShapes: true, capacity: true, normMarks: true, stderr: true, shelves: true,
 
   // An Aero glass tube: a translucent pipe with a white rim and a bright
   // gloss line; live, it fills with the green progress bar and a soft shimmer
@@ -126,12 +129,14 @@ export const sevenTheme: Theme = {
       const sh = Math.max(24, 60 * z), gap = Math.max(70, 150 * z);
       const run = (dc.time * 90 * z) % gap;
       g.globalCompositeOperation = 'lighter';
+      // the shine: three nested strokes, each one piece of the path, so it
+      // brightens toward its middle and bends with the belt (six pieces end
+      // to end doubled up where they met on a curve)
+      g.lineWidth = w - 4;
       for (let head = run; head < L + sh; head += gap) {
-        for (let k = 0; k < 6; k++) {
-          const a = head - sh + (sh * k) / 6, b = a + sh / 6;
-          const f = Math.sin(((k + 0.5) / 6) * Math.PI);
-          g.strokeStyle = `rgba(255,255,255,${0.75 * f})`;
-          g.lineWidth = w - 4;
+        for (const [k, al] of [[0, 0.22], [1, 0.24], [2, 0.3]]) {
+          const a = head - sh + (sh * k) / 6, b = head - (sh * k) / 6;
+          g.strokeStyle = `rgba(255,255,255,${al})`;
           const [s0, s1] = o.dir < 0 ? [L - b, L - a] : [a, b];
           span(g, walk, s0, s1);
         }
@@ -285,5 +290,48 @@ export const sevenTheme: Theme = {
     },
   },
 };
+
+// Aero's text box: white, a soft blue-grey edge darker along the top, 2px corners
+function aeroField(g: CanvasRenderingContext2D, x: number, top: number, w: number, h: number): void {
+  rrect(g, x + 0.5, top + 0.5, w - 1, h - 1, 2);
+  g.fillStyle = '#ffffff';
+  g.fill();
+  const edge = g.createLinearGradient(0, top, 0, top + h);
+  edge.addColorStop(0, '#abadb3'); edge.addColorStop(0.3, '#dbdfe6'); edge.addColorStop(1, '#e3e9ef');
+  g.strokeStyle = edge;
+  g.lineWidth = 1;
+  g.stroke();
+}
+
+// Aero's radio button: a pale bevelled well; checked, a glossy orb inside
+function aeroRadio(dc: Dc, x: number, y: number, r: number, col: string | null): void {
+  const g = dc.g;
+  const well = g.createLinearGradient(0, y - r * 1.5, 0, y + r * 1.5);
+  well.addColorStop(0, '#f4f4f4'); well.addColorStop(1, '#d5d5d5');
+  g.beginPath(); g.arc(x, y, r * 1.5, 0, Math.PI * 2);
+  g.fillStyle = well; g.fill();
+  g.strokeStyle = '#8e8f8f'; g.lineWidth = 1; g.stroke();
+  if (!col) return;
+  const orb = g.createRadialGradient(x - r * 0.3, y - r * 0.35, 0, x, y, r * 0.85);
+  orb.addColorStop(0, '#ffffff'); orb.addColorStop(0.4, col); orb.addColorStop(1, col);
+  g.beginPath(); g.arc(x, y, r * 0.85, 0, Math.PI * 2);
+  g.fillStyle = orb; g.fill();
+}
+
+// The newer pictures from Aero's own controls: capacity is the green
+// progress bar with its shine, a pointer's address an Aero text box, the IN
+// dock's state its radio button with the glossy orb.
+sevenTheme.look = {
+  cap: progressCap(sevenTheme.window!.progress, { unit: 14 }),
+  tag: fieldTag(aeroField),
+  dock: lightLamp(aeroRadio, { size: 3.2, run: '#06b025' }),
+};
+
+// storage as Explorer's details view: white, a grey edge, the white column
+// header with its faint dividers and the blue-grey header text
+sevenTheme.panel = listPanel({
+  body: '#ffffff', edge: '#828790', head: (g, r) => { const gr = g.createLinearGradient(0, r.y, 0, r.y + r.h); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#f4f6f9'); g.fillStyle = gr; g.fillRect(r.x, r.y, r.w, r.h); },
+  rule: '#d5d5d5', sep: '#e3e8f4', ink: (live) => (live ? '#1e395b' : '#4c607a'), font: UI, size: 11, titleCase: 'title',
+}, SLOT_PX);
 
 export const seven = makeSkin(sevenTheme);

@@ -5,9 +5,11 @@
 import { genericIcon } from './icons';
 import { drawCrate, drawInterior, drawSprite, drawStrip, type SpritePalette } from './sprites';
 import type { BeltOpts } from './kit-types';
-import type { Dc, DockInfo, IconKind, NodeInfo, PlateKind, PlateRole, Pt, Rect, RowInfo, Skin } from './types';
-import { INV_HEAD_PX, SLOT_PX } from '../machine';
-import { cLiteral } from './stdbuf';
+import type { Dc, IconKind, NodeInfo, PlateKind, PlateRole, Pt, Rect, Skin } from './types';
+import { drawStdin } from './stdbuf';
+import { panelParts, type PanelLamp } from './storage';
+import { drawHeapBar, drawHeapCard, type HeapBarPalette } from './heapbar';
+import { drawTypeCard } from './typeshelf';
 import { argLine, arrowHead, baseName, beltMid, brackets, dirName, drawCap, drawPast, drawRuns, drawTag, platePath, fitText, hiddenLines, rrect, strokeLine, tailLines, tailRuns, Walk, type CapLook, type TagLook } from './util';
 
 export interface Palette {
@@ -44,11 +46,7 @@ export interface Look {
 // tags and capacity as PARAMETERS and LOCALS under it), titled IN and its
 // state. The skin marks the state its own way (a light, a stripe, a halo):
 // `lamp` draws it, in the state's colour, over the panel.
-export interface KitDock {
-  lamp(dc: Dc, r: Rect, head: Rect, s: { col: string; state: DockInfo['state']; stale: boolean }): void;
-  inset?: number; // room at the head's left for the lamp, px at zoom 1
-  run?: string; // the running colour, when it isn't the accent
-}
+export type KitDock = PanelLamp;
 
 export interface Theme {
   id: string;
@@ -63,6 +61,7 @@ export interface Theme {
   normMarks?: boolean; // marks statements that break the Norm's other rules (prototyped in Barebone)
   stderr?: boolean; // its terminal tells stderr's text apart, in the error colour (prototyped in Barebone)
   plateShapes?: boolean; // a belt's arguments and return values differ in shape (prototyped in Barebone)
+  shelves?: boolean; // the types shelf, the heap bar and (without a look.dock) the plain stdin node, on its own card
   upper?: boolean; // titles in capitals
   spotlight: string;
   pixel?: boolean; // snap every rect to whole pixels (Game Boy)
@@ -377,7 +376,8 @@ export function makeSkin(t: Theme): Skin {
         // the title fits what the capacity leaves (a wide font spilled a long one out of the box)
         g.textAlign = 'left';
         g.fillStyle = f.mode === 'live' ? p.dim : p.faint;
-        g.fillText(fitText(g, label, (s) => t.ui(s, 700), px(dc, 9.5, 7), r.w - pad * 2 - (capW ? capW + pad : 0), 6), r.x + pad, f.head.y + f.head.h / 2 + 1);
+        // (from the head's left: a lamp may sit before it)
+        g.fillText(fitText(g, label, (s) => t.ui(s, 700), px(dc, 9.5, 7), r.x + r.w - f.head.x - pad * 2 - (capW ? capW + pad : 0), 6), f.head.x + pad, f.head.y + f.head.h / 2 + 1);
       }
       for (const row of f.rows) {
         const rr = row.rect;
@@ -583,68 +583,25 @@ export function makeSkin(t: Theme): Skin {
     },
   };
   if (t.look?.dock) {
-    const L = t.look.dock;
-    skin.dock = (dc, r, d) => {
-      const g = dc.g;
-      const col = d.state === 'running' && !d.stale && L.run ? L.run : stateCol(d.state, d.stale);
-      const live = d.state !== 'idle';
-      const word = d.state === 'running' ? 'running' : d.state === 'waiting' ? `waiting on ${d.waitingOn ?? '…'}` : d.state === 'error' ? 'crashed' : '';
-      const title = cap(`IN${d.frames > 1 ? ` ×${d.frames}` : ''}`);
-      const rowH = SLOT_PX * dc.z;
-      const top = r.y + INV_HEAD_PX * dc.z;
-      const rows: RowInfo[] = [];
-      // (a row that fills the panel exactly fits: without the tolerance, float
-      // rounding of the panel's screen position made it come and go as the camera moved)
-      const row = (name: string, value: string, kind: RowInfo['kind'], o: Partial<RowInfo> = {}) => {
-        const y = top + rows.length * rowH;
-        if (y + rowH <= r.y + r.h + rowH * 1e-6) rows.push({ name, value, kind, param: false, recent: false, flash: 0, rect: { x: r.x, y, w: r.w, h: rowH }, depth: 0, fold: null, ...o });
-      };
-      if (word) row('state', word, d.state === 'error' ? 'dangling' : 'int');
-      if (d.state === 'error' && d.crash) row(`died at line ${d.crash.line}`, d.crash.msg || ' ', 'dangling');
-      if (d.before !== null) row(`called before step ${d.before.toLocaleString('en-US')}`, 'not traced', 'none');
-      else if (!d.args) row('not called', ' ', 'none');
-      else if (!d.args.length) row('no arguments', ' ', 'none');
-      else {
-        // no room for the rest: say how many, never drop them silently
-        const room = Math.floor((r.y + r.h - top) / rowH + 1e-6) - rows.length;
-        const fit = d.args.length > room ? Math.max(0, room - 1) : d.args.length;
-        for (const a of d.args.slice(0, fit)) row(a.name, a.text, a.tag ? 'ptr' : 'int', { param: true, tag: a.tag });
-        if (fit < d.args.length) row(`+${d.args.length - fit} more`, 'arguments', 'none');
-      }
-      // where the call came from, and which call it is, where there's room
-      if (d.from) row('from', `${d.from.fn}${d.from.line !== null ? `:${d.from.line}` : ''}${d.from.nth[1] > 1 ? ` · ${d.from.nth[0]} of ${d.from.nth[1]}` : ''}`, 'none');
-      if (d.stale) g.globalAlpha *= 0.5;
-      const inset = px(dc, L.inset ?? 0, 0);
-      skin.frame(dc, r, { title, mode: d.stale ? 'none' : live ? 'live' : d.last ? 'returned' : 'none', stacked: 0, rows, head: { x: r.x + inset, y: r.y, w: r.w - inset, h: INV_HEAD_PX * dc.z }, cap: d.cap });
-      L.lamp(dc, r, { x: r.x, y: r.y, w: r.w, h: INV_HEAD_PX * dc.z }, { col, state: d.state, stale: d.stale });
-      g.globalAlpha = 1;
-      if (d.editing) {
-        g.fillStyle = p.accent;
-        g.globalAlpha = 0.7;
-        g.fillRect(r.x + r.w - px(dc, 3, 2), r.y, px(dc, 2, 1.5), r.h);
-        g.globalAlpha = 1;
-      }
-      ports(dc, r, d.inPorts, [], live ? col : p.line);
+    const parts = panelParts(skin, t.look.dock, { state: stateCol, accent: () => p.accent, line: () => p.line, upper: t.upper, ports: (dc, r, ins, col) => ports(dc, r, ins, [], col) });
+    skin.dock = parts.dock;
+    skin.stdbuf = parts.stdbuf;
+    if (t.shelves) skin.stdin = parts.stdin; // (PS1–PS4, reviewed, don't have it yet)
+  }
+  // the types shelf and the heap bar: the shared drawings on the theme's own
+  // card (a frame panel; the heap's cards as its chests)
+  if (t.shelves) {
+    const shell = (kind: 'frame' | 'chest') => (dc: Dc, r: Rect, o: { edge: string | null; live: boolean }) =>
+      // (inset a little: a theme's card may run past its corners, as Blueprint's drafted lines do)
+      t.card(dc, snapR({ x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 }), { fill: kind === 'chest' ? p.card : p.panel, stroke: o.edge ?? p.line, lw: o.live ? 1.5 : 1, glow: null, kind });
+    const heap: HeapBarPalette = {
+      get bar() { return p.panel; }, get card() { return p.card; }, get edge() { return p.line; }, get text() { return p.fg; }, get muted() { return p.dim; }, get faint() { return p.faint; },
+      get flow() { return t.flow ?? p.accent; }, get ptr() { return p.ptr; }, get err() { return p.err; }, get cell() { return p.cell; }, ui: t.ui, mono: t.mono, radius: t.radius,
     };
-    // printf's buffer, from the same parts: the skin's storage panel (its
-    // head's capacity is how full the buffer is), the flush rule and what it
-    // holds as rows, and the dock's lamp, lit while bytes wait
-    skin.stdbuf = (dc, r, b) => {
-      const rowH = SLOT_PX * dc.z;
-      const top = r.y + INV_HEAD_PX * dc.z;
-      const rows: RowInfo[] = [];
-      const row = (name: string, value: string, kind: RowInfo['kind'], o: Partial<RowInfo> = {}) => {
-        const y = top + rows.length * rowH;
-        if (y + rowH <= r.y + r.h + rowH * 1e-6) rows.push({ name, value, kind, param: false, recent: false, flash: 0, rect: { x: r.x, y, w: r.w, h: rowH }, depth: 0, fold: null, ...o });
-      };
-      row(b.mode === 'terminal' ? 'to a terminal' : 'to a pipe', b.mode === 'terminal' ? 'flushed at \\n' : 'flushed when full', 'none');
-      if (b.n) row('waiting', cLiteral(b.text), 'int');
-      else if (b.flushed) row('→ terminal', cLiteral(b.flushed), 'int', { recent: true, flash: 1 });
-      else row('holds', 'nothing', 'none');
-      const inset = px(dc, L.inset ?? 0, 0);
-      skin.frame(dc, r, { title: cap('printf'), mode: b.n ? 'live' : 'none', stacked: 0, rows, head: { x: r.x + inset, y: r.y, w: r.w - inset, h: INV_HEAD_PX * dc.z }, cap: b.cap > 0 ? { used: b.n, max: b.cap } : undefined });
-      L.lamp(dc, r, { x: r.x, y: r.y, w: r.w, h: INV_HEAD_PX * dc.z }, { col: b.n ? stateCol('waiting') : stateCol('idle'), state: b.n ? 'waiting' : 'idle', stale: false });
-    };
+    skin.heapBar = (dc, r, b) => drawHeapBar(dc, r, b, { ...heap, body: shell('frame') });
+    skin.heapCard = (dc, r, c) => drawHeapCard(dc, r, c, { ...heap, body: shell('chest') });
+    skin.typeCard = (dc, r, ty) => drawTypeCard(dc, r, ty, { card: p.panel, head: p.card, edge: p.line, text: p.fg, muted: p.dim, faint: p.faint, name: p.param, accent: p.accent, ui: t.ui, mono: t.mono, radius: t.radius, body: shell('frame') });
+    if (!skin.stdin) skin.stdin = (dc, r, b) => drawStdin(dc, r, b, { body: p.panel, edge: p.line, text: p.fg, muted: p.dim, faint: p.faint, flow: t.flow ?? p.accent, wait: p.wait, err: p.err, track: p.cell, ui: t.ui, mono: t.mono, radius: t.radius });
   }
   return skin;
 }

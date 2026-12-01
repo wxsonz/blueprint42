@@ -3,7 +3,11 @@
 // running shows a barber-pole bar, stale code gets the spinning pinwheel.
 // Belts are gel tubes: blue while carrying a call, graphite otherwise.
 import type { Dc, IconKind, Pt, Rect, Skin } from './types';
-import { argLine, arrowHead, baseName, beltMid, fitText, hiddenLines, pastText, rrect, strokeLine, tailLines, Walk } from './util';
+import { argLine, arrowHead, baseName, beltMid, drawCap, drawRuns, drawTag, fitText, hiddenLines, pastText, platePath, rrect, strokeLine, tailLines, tailRuns, Walk } from './util';
+import { fieldTag, lightLamp, progressCap } from './looks';
+import { panelParts } from './storage';
+import { drawHeapBar, drawHeapCard, type HeapBarPalette } from './heapbar';
+import { drawTypeCard } from './typeshelf';
 import { barberPole, smooth } from './belts';
 import { genericIcon } from './icons';
 import { drawCrate, drawInterior, drawSprite, drawStrip, type SpritePalette } from './sprites';
@@ -13,7 +17,7 @@ const MONO = (px: number) => `${px}px Monaco, "DejaVu Sans Mono", Menlo, monospa
 const BLUE = '#3875d7';
 const ORANGE = '#e8641b';
 const px = (dc: Dc, v: number, min = 1) => Math.max(min, v * dc.z);
-const spritePalette: SpritePalette = { body: '#e8ebef', edge: '#8794a5', track: '#ffffff', cell: '#b6d4f8', text: '#242a35', muted: '#77818e', accent: BLUE, marker: ORANGE, selection: BLUE, font: (s) => MONO(s), radius: 8 };
+const spritePalette: SpritePalette = { body: '#e8ebef', edge: '#8794a5', track: '#ffffff', cell: '#b6d4f8', text: '#242a35', muted: '#77818e', accent: BLUE, marker: ORANGE, selection: BLUE, font: (s) => MONO(s), radius: 8, full: '#c77800', over: '#b3261e', get capLook() { return CAP; } };
 
 type Gel = 'blue' | 'graphite' | 'green' | 'orange' | 'red' | 'yellow';
 const GELS: Record<Gel, [string, string, string]> = {
@@ -153,6 +157,36 @@ function barber(dc: Dc, r: Rect, fill: number, anim: boolean): void {
   g.restore();
 }
 
+// The newer pictures from Aqua's own parts: capacity is the gel progress
+// bar in its trough, a pointer's address an orange gel lozenge (pointers are
+// orange here, as their plates and wires are), the IN dock's state one gel
+// traffic light (green serving a call, yellow waiting, red crashed).
+const CAP = progressCap(barber, { unit: 10, h: 0.9 });
+const TAG = fieldTag((g, x, top, w, h) => gel(g, { x, y: top, w, h }, h / 2, 'orange'), { ink: '#ffffff', dot: 'ring' });
+const LAMP = lightLamp((dc, x, y, r, _col, st) => light(dc.g, x, y, r * 1.4, st === 'running' ? 'green' : st === 'waiting' ? 'yellow' : st === 'error' ? 'red' : 'graphite', false), { size: 3.4 });
+const DANGLING = fieldTag((g, x, top, w, h) => gel(g, { x, y: top, w, h }, h / 2, 'red'), { ink: '#ffffff', dot: 'ring' });
+const capOpts = (dc: Dc) => ({ font: (s: number) => UI(s), size: px(dc, 10, 6), faint: '#7a7a7a', full: '#c77800', over: '#b3261e', track: '#d9d9d9', look: CAP });
+// a gel cut to a plate's role (an argument's hexagon, a return's notches)
+function shapedGel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, role: 'arg' | 'ret', kind: Gel): void {
+  const [top, mid, edge] = GELS[kind];
+  const grad = g.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+  grad.addColorStop(0, mid); grad.addColorStop(0.5, mid); grad.addColorStop(1, top);
+  platePath(g, x, y, w, h, role);
+  g.fillStyle = grad;
+  g.fill();
+  g.strokeStyle = edge;
+  g.lineWidth = 1;
+  g.stroke();
+  g.save();
+  platePath(g, x, y, w, h, role);
+  g.clip();
+  const hl = g.createLinearGradient(0, y - h / 2, 0, y);
+  hl.addColorStop(0, 'rgba(255,255,255,0.9)'); hl.addColorStop(1, 'rgba(255,255,255,0.1)');
+  g.fillStyle = hl;
+  g.fillRect(x - w / 2 + h * 0.3, y - h / 2 + 1.5, w - h * 0.6, h * 0.42);
+  g.restore();
+}
+
 function pinwheel(g: CanvasRenderingContext2D, x: number, y: number, r: number, a: number): void {
   const cols = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#007aff', '#af52de'];
   for (let i = 0; i < 6; i++) {
@@ -188,6 +222,8 @@ export const aqua: Skin = {
   name: 'Aqua',
   blurb: 'early-2000s gloss: gel, pinstripes, traffic lights',
   casing: '#ececec',
+  capacity: true,
+  normMarks: true,
   spotlight: 'rgba(40,48,60,0.5)',
   strip(dc, r, info) { drawStrip(dc, r, info, spritePalette); },
   sprite(dc, r, kind, info) { drawSprite(dc, r, kind, info, spritePalette); },
@@ -295,7 +331,11 @@ export const aqua: Skin = {
     g.textAlign = 'left';
     g.textBaseline = 'middle';
     const status = m.state === 'running' ? `Running ${m.running ?? ''}` : m.state === 'waiting' ? `Waiting in ${m.running ?? ''}` : m.state === 'error' ? 'Quit unexpectedly' : `${m.fns} function${m.fns === 1 ? '' : 's'}`;
-    g.fillText(fitText(g, status + (m.depth > 1 ? ` · ×${m.depth}` : ''), (s2) => UI(s2), px(dc, 10, 6), r.w - pad * 2 - 12, 6), list.x, r.y + r.h - foot / 2 - px(dc, 2));
+    // the Norm's 5 definitions at the footer's right
+    const capW = m.cap ? drawCap(g, { ...m.cap, unit: 'fns' }, r.x + r.w - pad - (m.pinned ? px(dc, 10) : 0), r.y + r.h - foot / 2 - px(dc, 2), capOpts(dc)) + px(dc, 6) : 0;
+    g.textAlign = 'left';
+    g.fillStyle = m.state === 'error' ? '#b3261e' : '#7a7a7a';
+    g.fillText(fitText(g, status + (m.depth > 1 ? ` · ×${m.depth}` : ''), (s2) => UI(s2), px(dc, 10, 6), r.w - pad * 2 - 12 - capW, 6), list.x, r.y + r.h - foot / 2 - px(dc, 2));
     if (m.pinned) {
       g.fillStyle = BLUE;
       g.beginPath(); g.arc(r.x + r.w - pad - px(dc, 3), r.y + r.h - foot / 2 - px(dc, 2), px(dc, 3, 2), 0, Math.PI * 2); g.fill();
@@ -341,7 +381,13 @@ export const aqua: Skin = {
     g.fillStyle = '#7a7a7a';
     g.textAlign = 'right';
     // the note gets what the name leaves (fitted, never spilled over it)
-    g.fillText(fitText(g, `${w.note ?? `${w.fns} fn${w.fns === 1 ? '' : 's'}`}${w.pinned ? ' · pinned' : ''}`, (s2) => UI(s2), px(dc, 10, 6), h.w - nameW - px(dc, 36), 6), h.x + h.w - px(dc, 12), h.y + h.h / 2 + 0.5);
+    // the Norm's 5 definitions at the right; the note gets what's left
+    const capW = w.cap ? drawCap(g, { ...w.cap, unit: 'functions' }, h.x + h.w - px(dc, 12), h.y + h.h / 2 + 0.5, capOpts(dc)) + px(dc, 8) : 0;
+    g.font = UI(px(dc, 10, 6));
+    g.fillStyle = '#7a7a7a';
+    g.textAlign = 'right';
+    const note = w.note ?? (w.cap ? '' : `${w.fns} fn${w.fns === 1 ? '' : 's'}`);
+    if (note || w.pinned) g.fillText(fitText(g, `${note}${w.pinned ? `${note ? ' · ' : ''}pinned` : ''}`, (s2) => UI(s2), px(dc, 10, 6), h.w - nameW - px(dc, 36) - capW, 6), h.x + h.w - px(dc, 12) - capW, h.y + h.h / 2 + 0.5);
     if (w.selected || w.hovered) focusRing(g, r, rad, w.selected);
   },
 
@@ -443,19 +489,25 @@ export const aqua: Skin = {
     const hg = g.createLinearGradient(0, head.y, 0, head.y + head.h);
     hg.addColorStop(0, '#fbfbfb');
     hg.addColorStop(1, '#d9d9d9');
+    // (the whole width: a lamp may sit at the head's left)
     g.fillStyle = hg;
-    g.fillRect(head.x, head.y, head.w, head.h);
+    g.fillRect(r.x, head.y, r.w, head.h);
     g.fillStyle = '#a8a8a8';
-    g.fillRect(head.x, head.y + head.h - 1, head.w, 1);
-    const c1 = head.x + head.w * 0.5;
+    g.fillRect(r.x, head.y + head.h - 1, r.w, 1);
+    const c1 = r.x + r.w * 0.5;
     g.fillRect(c1, head.y + 3, 1, head.h - 6);
     const fs = px(dc, 10.5, 7);
     g.font = UI(fs);
     g.fillStyle = f.mode === 'none' ? '#999' : '#333';
     g.textBaseline = 'middle';
     g.textAlign = 'left';
-    g.fillText(f.title ? f.title.replace(/ \(.*\)$/, '').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : 'Variable', head.x + 6, head.y + head.h / 2);
-    g.fillText(f.mode === 'returned' ? 'Last value' : 'Value', c1 + 6, head.y + head.h / 2);
+    g.fillText(fitText(g, f.title ? f.title.replace(/ \(.*\)$/, '').toLowerCase().replace(/^./, (c) => c.toUpperCase()) : 'Variable', (s) => UI(s), fs, c1 - head.x - 10, 6), head.x + 6, head.y + head.h / 2);
+    const capW = f.cap ? drawCap(g, f.cap, r.x + r.w - 6, head.y + head.h / 2, capOpts(dc)) : 0;
+    g.textAlign = 'left';
+    g.font = UI(fs);
+    g.fillStyle = f.mode === 'none' ? '#999' : '#333';
+    const vh = f.mode === 'returned' ? 'Last value' : 'Value';
+    if (!capW || g.measureText(vh).width <= r.x + r.w - c1 - 18 - capW) g.fillText(vh, c1 + 6, head.y + head.h / 2);
     f.rows.forEach((row, i) => {
       const rr = row.rect;
       const sel = row.recent;
@@ -482,6 +534,10 @@ export const aqua: Skin = {
       }
       g.fillStyle = col;
       g.fillText(fitText(g, row.name, (s) => UI(s), px(dc, 11, 7), rr.w * 0.5 - 18, 6), rr.x + 15, rr.y + rr.h / 2 + 0.5);
+      if (row.tag && !sel) {
+        drawTag(g, row.tag, c1 + 6, rr.y + rr.h / 2, rr.w * 0.5 - 10, { font: (s) => UI(s, true), size: px(dc, 10, 6), col: row.kind === 'dangling' ? '#b3261e' : ORANGE, fill: null, h: rr.h - px(dc, 4, 2), radius: 0, left: true, look: row.kind === 'dangling' ? DANGLING : TAG });
+        return;
+      }
       if (!row.value) return;
       g.font = MONO(px(dc, 10.5, 7));
       g.fillStyle =
@@ -563,23 +619,32 @@ export const aqua: Skin = {
     const lines = [`[localhost:~] % ./${argLine(p.args)}`, ...(more ? [`… ${more} more line${more === 1 ? '' : 's'}`] : []), ...tailLines(p.out, more ? room - 1 : room)];
     if (p.state === 'done' && p.exit !== null) lines.push(`exit ${p.exit}`);
     if (p.state === 'crashed') lines.push('Bus error');
-    lines.forEach((l, i) => g.fillText(fitText(g, l, MONO, fs, body.w - 10, 6), body.x + 5, body.y + 4 + i * (fs + 3)));
+    // stderr's text in red: it reaches the same terminal
+    const runs = p.errSpans?.length ? tailRuns(p.out, p.errSpans, more ? room - 1 : room) : null;
+    const first = 1 + (more ? 1 : 0);
+    lines.forEach((l, i) => {
+      if (runs && i >= first && i < first + runs.length) drawRuns(g, runs[i - first], body.x + 5, body.y + 4 + i * (fs + 3), body.w - 10, '#111', '#c41a16');
+      else g.fillText(fitText(g, l, MONO, fs, body.w - 10, 6), body.x + 5, body.y + 4 + i * (fs + 3));
+    });
     if (p.state === 'running' && Math.floor(dc.time * 2) % 2 === 0) g.fillRect(body.x + 5, body.y + 4 + lines.length * (fs + 3), fs * 0.6, fs);
     if (p.selected || p.hovered) focusRing(g, r, px(dc, 7, 3), p.selected);
   },
 
-  plate(dc, x, y, text, kind) {
+  plate(dc, x, y, text, kind, role) {
     const g = dc.g;
     const fs = px(dc, 11, 7);
     g.font = UI(fs, true);
     const h = fs + px(dc, 7, 4);
-    const w = Math.max(h, g.measureText(text).width + h * 0.9);
+    const w = Math.max(h, g.measureText(text).width + h * 0.9 + (role ? h * 0.5 : 0));
     const r = { x: x - w / 2, y: y - h / 2, w, h };
+    const kindGel: Gel = kind === 'ptr' ? 'orange' : kind === 'ret' ? 'green' : kind === 'void' ? 'graphite' : 'blue';
     g.save();
     g.shadowColor = 'rgba(0,0,0,0.35)';
     g.shadowBlur = 5;
     g.shadowOffsetY = 2;
-    gel(g, r, h / 2, kind === 'ptr' ? 'orange' : kind === 'ret' ? 'green' : kind === 'void' ? 'graphite' : 'blue');
+    // a belt's argument or return value: the gel cut to its role's shape
+    if (role) shapedGel(g, x, y, w, h, role, kindGel);
+    else gel(g, r, h / 2, kindGel);
     g.restore();
     g.fillStyle = '#fff';
     g.textAlign = 'center';
@@ -668,3 +733,40 @@ export const aqua: Skin = {
     }
   },
 };
+
+// the IN dock, printf's buffer and stdin as its own list views, a gel light
+// their state; the heap's cards and the types as small Aqua sheets
+Object.assign(aqua, panelParts(aqua, LAMP, {
+  state: (st, stale) => (stale ? '#9a9a9a' : st === 'running' ? BLUE : st === 'waiting' ? '#c77800' : st === 'error' ? '#b3261e' : '#9a9a9a'),
+  accent: () => BLUE,
+  line: () => '#9d9d9d',
+  ports: (dc, r, ins, col) => {
+    const h = px(dc, 10, 5);
+    for (const y of ins) gel(dc.g, { x: r.x - px(dc, 4), y: y - h / 2, w: px(dc, 5, 3), h }, 2, col === BLUE ? 'blue' : 'graphite');
+  },
+}));
+const sheet = (dc: Dc, r: Rect, o: { edge: string | null }) => {
+  const g = dc.g;
+  g.save();
+  // (a short shadow: the card's box is all it has)
+  g.shadowColor = 'rgba(0,0,0,0.25)';
+  g.shadowBlur = 3;
+  g.shadowOffsetY = 1;
+  rrect(g, r.x, r.y, r.w, r.h, 5);
+  g.fillStyle = '#ffffff';
+  g.fill();
+  g.restore();
+  g.save();
+  rrect(g, r.x, r.y, r.w, r.h, 5);
+  g.clip();
+  pinstripe(g, { x: r.x, y: r.y, w: r.w, h: Math.min(r.h, 22 * Math.max(dc.z, 0.6)) }, '#f1f1f1', '#e9e9e9');
+  g.restore();
+  rrect(g, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 5);
+  g.strokeStyle = o.edge ?? '#9d9d9d';
+  g.lineWidth = o.edge ? 1.5 : 1;
+  g.stroke();
+};
+const heapPalette: HeapBarPalette = { bar: '#ececec', card: '#ffffff', edge: '#9d9d9d', text: '#1a1a1a', muted: '#555555', faint: '#8a8a8a', flow: BLUE, ptr: ORANGE, err: '#b3261e', cell: '#b6d4f8', ui: (s, w = 400) => UI(s, w >= 600), mono: (s) => MONO(s), radius: 5, body: sheet };
+aqua.heapBar = (dc, r, b) => drawHeapBar(dc, r, b, heapPalette);
+aqua.heapCard = (dc, r, c) => drawHeapCard(dc, r, c, heapPalette);
+aqua.typeCard = (dc, r, t) => drawTypeCard(dc, r, t, { card: '#ffffff', head: '#dfe6f0', edge: '#9d9d9d', text: '#1a1a1a', muted: '#555555', faint: '#8a8a8a', name: '#1b4f9c', accent: BLUE, ui: (s, w = 400) => UI(s, w >= 600), mono: (s) => MONO(s), radius: 5, body: sheet });
