@@ -1,5 +1,8 @@
 # npm run check (tsc, oxlint, canvas save/restore balance) and npm test
 # (vitest) on every push and pull request.
+#
+# Arch, not Ubuntu: the trace tests run real C under gdb and pin what the
+# current gcc and gdb report (values, frames, where memory lives).
 name: check
 
 on:
@@ -10,8 +13,14 @@ on:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    container:
+      image: archlinux:latest
+      # gdb needs ptrace and personality()
+      options: --cap-add=SYS_PTRACE --security-opt seccomp=unconfined
     steps:
+      - name: toolchain (gcc, gdb)
+        run: pacman -Syu --noconfirm --needed git gcc make gdb
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
